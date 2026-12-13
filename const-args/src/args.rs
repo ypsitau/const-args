@@ -81,6 +81,7 @@ pub fn unquote(s: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::Args;
+    extern crate alloc;
 
     #[test]
     fn args_test() {
@@ -99,17 +100,15 @@ mod tests {
             (r#""abcdefg"hijkl " hoge  ""#, r#"["abcdefg"hijkl] [" hoge  "]"#),
             (r#""abcdefg"hijkl " hoge  "AAA"#, r#"["abcdefg"hijkl] [" hoge  "AAA]"#),
         ];
-        let mut result = heapless::String::<128>::new();
+        let mut result = alloc::string::String::new();
         for (line, expected) in cases {
             let mut args = Args::new(line);
             result.clear();
             while let Some(arg) = args.next() {
-                if !result.is_empty() {
-                    result.push(' ').unwrap();
-                }
-                result.push('[').unwrap();
-                result.push_str(arg).unwrap();
-                result.push(']').unwrap();
+                if !result.is_empty() { result.push(' '); }
+                result.push('[');
+                result.push_str(arg);
+                result.push(']');
             }
             assert_eq!(result, expected);
         }
