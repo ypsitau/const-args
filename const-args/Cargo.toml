@@ -7,3 +7,6 @@ license = "MIT OR Apache-2.0"
 description = "A no_std, allocation-free argument parser with static argument specifications"
 repository = "https://github.com/ypsitau/const-args"
 readme = { workspace = true }
+
+[dependencies]
+thiserror = { workspace = true }

@@ -1,20 +1,16 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgParserError {
+    #[error("Unknown option")]
     UnknownOption,
-    UnexpectedOptValue,
-    MissingOptValue,
-    MissingArgument,
-}
 
-impl core::fmt::Display for ArgParserError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            ArgParserError::UnknownOption => write!(f, "Unknown option"),
-            ArgParserError::UnexpectedOptValue => write!(f, "Unexpected option value"),
-            ArgParserError::MissingOptValue => write!(f, "Missing option value"),
-            ArgParserError::MissingArgument => write!(f, "Missing argument"),
-        }
-    }
+    #[error("Unexpected option value")]
+    UnexpectedOptValue,
+
+    #[error("Missing option value")]
+    MissingOptValue,
+
+    #[error("Missing argument")]
+    MissingArgument,
 }
 
 #[derive(PartialEq, Eq, Debug)]
