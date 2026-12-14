@@ -187,7 +187,9 @@ impl ArgParser {
                     }
                 }
                 State::OptValue => {
-                    if let Some(arg_spec) = arg_spec {
+                    if arg.starts_with("-") {
+                        return Err(ArgParserError::MissingOptValue);
+                    } else if let Some(arg_spec) = arg_spec {
                         func(arg_spec, crate::unquote(arg));
                     }
                     state = State::Initial;
