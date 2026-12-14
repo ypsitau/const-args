@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["apps/host-demo",
+members = [
     "const-args",
+    "apps/host-demo",
 ]
-default-members = ["const-args"]
+default-members = ["apps/host-demo"]
