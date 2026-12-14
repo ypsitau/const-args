@@ -112,7 +112,7 @@ impl ArgSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseError {
+pub enum ArgParserError {
     UnknownOption,
     UnexpectedOptValue,
     MissingOptValue,
@@ -129,7 +129,7 @@ impl ArgParser {
     }
 
     pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(&ArgSpec, &'a str))
-    -> Result<(), ParseError> {
+    -> Result<(), ArgParserError> {
         enum State {
             Initial,
             OptValue,
@@ -162,10 +162,10 @@ impl ArgParser {
                             } else if value.is_none() {
                                 func(arg_spec, "true");
                             } else {
-                                return Err(ParseError::UnexpectedOptValue);
+                                return Err(ArgParserError::UnexpectedOptValue);
                             }
                         } else {
-                            return Err(ParseError::UnknownOption);
+                            return Err(ArgParserError::UnknownOption);
                         }
                     } else if arg.starts_with("-") {
                         let arg = &arg[1..];
@@ -178,12 +178,12 @@ impl ArgParser {
                                 func(arg_spec, "true");
                             }
                         } else {
-                            return Err(ParseError::UnknownOption);
+                            return Err(ArgParserError::UnknownOption);
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
                         func(arg_spec, crate::unquote(arg));
                     } else {
-                        return Err(ParseError::UnexpectedOptValue);
+                        return Err(ArgParserError::UnexpectedOptValue);
                     }
                 }
                 State::OptValue => {
@@ -194,9 +194,9 @@ impl ArgParser {
                 }
             }
         }
-        if matches!(state, State::OptValue) { return Err(ParseError::MissingOptValue); }
+        if matches!(state, State::OptValue) { return Err(ArgParserError::MissingOptValue); }
         if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
-            if arg_spec.is_required() { return Err(ParseError::MissingArgument); }
+            if arg_spec.is_required() { return Err(ArgParserError::MissingArgument); }
         }
         Ok(())
     }
