@@ -15,18 +15,88 @@ pub enum ArgOccurrence {
 
 #[derive(Debug)]
 pub struct ArgSpec {
-    name: &'static str,
-    arg_type: ArgType,
-    arg_occurrence: ArgOccurrence,
-    desc: &'static str,
-    long: &'static str,
-    short: &'static str,
+    pub name: &'static str,
+    pub arg_type: ArgType,
+    pub arg_occurrence: ArgOccurrence,
+    pub desc: &'static str,
+    pub long: &'static str,
+    pub short: &'static str,
 }
 
 impl ArgSpec {
-    pub fn name(&self) -> &'static str { self.name }
+    pub const fn opt_flag(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::OptFlag,
+            arg_occurrence: ArgOccurrence::ZeroOrOne,
+            desc: "",
+            long: name,
+            short: "",
+        }
+    }
 
-    pub const fn occurrence(&self) -> &ArgOccurrence { &self.arg_occurrence }
+    pub const fn opt_value(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::OptValue,
+            arg_occurrence: ArgOccurrence::ZeroOrOne,
+            desc: "",
+            long: name,
+            short: "",
+        }
+    }
+
+    pub const fn arg(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::Positional,
+            arg_occurrence: ArgOccurrence::One,
+            desc: "",
+            long: "",
+            short: "",
+        }
+    }
+
+    pub const fn one(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::One;
+        self
+    }
+
+    pub const fn zero_or_one(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrOne;
+        self
+    }
+
+    pub const fn zero_or_more(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrMore;
+        self
+    }
+
+    pub const fn one_or_more(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::OneOrMore;
+        self
+    }
+
+    pub const fn desc(mut self, desc: &'static str) -> Self {
+        self.desc = desc;
+        self
+    }
+
+    pub const fn long(mut self, long: &'static str) -> Self {
+        self.long = long;
+        self
+    }
+
+    pub const fn short(mut self, short: &'static str) -> Self {
+        self.short = short;
+        self
+    }
+
+    pub const fn is_opt_flag(&self) -> bool { matches!(self.arg_type, ArgType::OptFlag) }
+
+    pub const fn is_opt_value(&self) -> bool { matches!(self.arg_type, ArgType::OptValue) }
+
+    pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
 
     pub const fn is_required(&self) -> bool {
         matches!(self.arg_occurrence, ArgOccurrence::One | ArgOccurrence::OneOrMore)
@@ -39,105 +109,6 @@ impl ArgSpec {
     pub const fn is_multiple(&self) -> bool {
         matches!(self.arg_occurrence, ArgOccurrence::OneOrMore | ArgOccurrence::ZeroOrMore)
     }
-
-    pub const fn arg_type(&self) -> &ArgType { &self.arg_type }
-
-    pub const fn is_opt_flag(&self) -> bool { matches!(self.arg_type, ArgType::OptFlag) }
-
-    pub const fn is_opt_value(&self) -> bool { matches!(self.arg_type, ArgType::OptValue) }
-
-    pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
-
-    pub const fn desc(&self) -> &'static str { self.desc }
-
-    pub const fn long(&self) -> &'static str { self.long }
-
-    pub const fn short(&self) -> &'static str { self.short }
-}
-
-pub struct ArgSpecBuilder {
-    arg_spec: ArgSpec,
-}
-
-impl ArgSpecBuilder {
-    pub const fn build(self) -> ArgSpec {
-        self.arg_spec
-    }
-
-    pub const fn opt_flag(name: &'static str) -> Self {
-        Self {
-            arg_spec: ArgSpec {
-                name,
-                arg_type: ArgType::OptFlag,
-                arg_occurrence: ArgOccurrence::ZeroOrOne,
-                desc: "",
-                long: name,
-                short: "",
-            }
-        }
-    }
-
-    pub const fn opt_value(name: &'static str) -> Self {
-        Self {
-            arg_spec: ArgSpec {
-                name,
-                arg_type: ArgType::OptValue,
-                arg_occurrence: ArgOccurrence::ZeroOrOne,
-                desc: "",
-                long: name,
-                short: "",
-            }
-        }
-    }
-
-    pub const fn arg(name: &'static str) -> Self {
-        Self {
-            arg_spec: ArgSpec {
-                name,
-                arg_type: ArgType::Positional,
-                arg_occurrence: ArgOccurrence::One,
-                desc: "",
-                long: "",
-                short: "",
-            }
-        }
-    }
-
-    pub const fn one(mut self) -> Self {
-        self.arg_spec.arg_occurrence = ArgOccurrence::One;
-        self
-    }
-
-    pub const fn zero_or_one(mut self) -> Self {
-        self.arg_spec.arg_occurrence = ArgOccurrence::ZeroOrOne;
-        self
-    }
-
-    pub const fn zero_or_more(mut self) -> Self {
-        self.arg_spec.arg_occurrence = ArgOccurrence::ZeroOrMore;
-        self
-    }
-
-    pub const fn one_or_more(mut self) -> Self {
-        self.arg_spec.arg_occurrence = ArgOccurrence::OneOrMore;
-        self
-    }
-
-    pub const fn desc(mut self, desc: &'static str) -> Self {
-        self.arg_spec.desc = desc;
-        self
-    }
-
-    pub const fn long(mut self, long: &'static str) -> Self {
-        self.arg_spec.long = long;
-        self
-    }
-
-    pub const fn short(mut self, short: &'static str) -> Self {
-        self.arg_spec.short = short;
-        self
-    }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,7 +160,7 @@ impl ArgParser {
                                     state = State::OptValue;
                                 }
                             } else if value.is_none() {
-                                func(arg_spec, "");
+                                func(arg_spec, "true");
                             } else {
                                 return Err(ParseError::UnexpectedOptValue);
                             }
@@ -204,7 +175,7 @@ impl ArgParser {
                             if arg_spec.is_opt_value() {
                                 state = State::OptValue;
                             } else {
-                                func(arg_spec, "");
+                                func(arg_spec, "true");
                             }
                         } else {
                             return Err(ParseError::UnknownOption);
@@ -263,9 +234,9 @@ mod tests {
                 arg_parser.parse(args, |arg_spec, value| {
                     if !result.is_empty() { result.push(' '); }
                     if arg_spec.is_opt_flag() {
-                        result.push_str(&alloc::format!("{}=true", arg_spec.name()));
+                        result.push_str(&alloc::format!("{}=true", arg_spec.name));
                     } else {
-                        result.push_str(&alloc::format!("{}=[{}]", arg_spec.name(), value));
+                        result.push_str(&alloc::format!("{}=[{}]", arg_spec.name, value));
                     }
                 }).unwrap_or_else(|err| {
                     result.clear();
@@ -277,8 +248,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpecBuilder::opt_flag("arg1").desc("Argument 1").short("a").build(),
-                ArgSpecBuilder::opt_flag("arg2").desc("Argument 2").short("b").build(),
+                ArgSpec::opt_flag("arg1").desc("Argument 1").short("a"),
+                ArgSpec::opt_flag("arg2").desc("Argument 2").short("b"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -295,9 +266,9 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpecBuilder::opt_value("arg1").desc("Argument 1").short("a").build(),
-                ArgSpecBuilder::opt_value("arg2").desc("Argument 2").short("b").build(),
-                ArgSpecBuilder::opt_value("arg3").desc("Argument 3").short("c").build(),
+                ArgSpec::opt_value("arg1").desc("Argument 1").short("a"),
+                ArgSpec::opt_value("arg2").desc("Argument 2").short("b"),
+                ArgSpec::opt_value("arg3").desc("Argument 3").short("c"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -316,27 +287,27 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpecBuilder::arg("arg1").desc("Argument 1").build(),
-                ArgSpecBuilder::arg("arg2").desc("Argument 2").build(),
+                ArgSpec::arg("arg1").desc("Argument 1"),
+                ArgSpec::arg("arg2").desc("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
         let cases = [
-            ("cmd", "Error: MissingValue"),
-            (r#"cmd value-1"#, "Error: MissingValue"),
+            ("cmd", "Error: MissingArgument"),
+            (r#"cmd value-1"#, "Error: MissingArgument"),
             (r#"cmd value-1 value-2"#, "arg1=[value-1] arg2=[value-2]"),
         ];
         do_test(&cases, &arg_parser);
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpecBuilder::arg("arg1").desc("Argument 1").build(),
-                ArgSpecBuilder::arg("arg2").zero_or_one().desc("Argument 2").build(),
+                ArgSpec::arg("arg1").desc("Argument 1"),
+                ArgSpec::arg("arg2").zero_or_one().desc("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
         let cases = [
-            ("cmd", "Error: MissingValue"),
+            ("cmd", "Error: MissingArgument"),
             (r#"cmd value-1"#, "arg1=[value-1]"),
             (r#"cmd value-1 value-2"#, "arg1=[value-1] arg2=[value-2]"),
         ];
