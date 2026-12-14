@@ -43,7 +43,7 @@ fn main() {
                     _ => (),
                 }
             }) {
-                panic!("Error parsing arguments: {:?}", err);
+                panic!("Error parsing arguments: {}", err);
             }
             args
         }
