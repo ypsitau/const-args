@@ -33,9 +33,10 @@ pub struct ArgSpec {
     pub name: &'static str,
     pub arg_type: ArgType,
     pub arg_occurrence: ArgOccurrence,
-    pub desc: &'static str,
     pub long: &'static str,
     pub short: &'static str,
+    pub help: &'static str,
+    pub value_name: &'static str,
 }
 
 impl ArgSpec {
@@ -44,9 +45,10 @@ impl ArgSpec {
             name,
             arg_type: ArgType::OptFlag,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
-            desc: "",
             long: name,
             short: "",
+            help: "",
+            value_name: "",
         }
     }
 
@@ -55,9 +57,10 @@ impl ArgSpec {
             name,
             arg_type: ArgType::OptValue,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
-            desc: "",
             long: name,
             short: "",
+            help: "",
+            value_name: "VAL",
         }
     }
 
@@ -66,9 +69,10 @@ impl ArgSpec {
             name,
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
-            desc: "",
             long: "",
             short: "",
+            help: "",
+            value_name: "",
         }
     }
 
@@ -92,8 +96,8 @@ impl ArgSpec {
         self
     }
 
-    pub const fn desc(mut self, desc: &'static str) -> Self {
-        self.desc = desc;
+    pub const fn help(mut self, help: &'static str) -> Self {
+        self.help = help;
         self
     }
 
@@ -104,6 +108,11 @@ impl ArgSpec {
 
     pub const fn short(mut self, short: &'static str) -> Self {
         self.short = short;
+        self
+    }
+
+    pub const fn value_name(mut self, value_name: &'static str) -> Self {
+        self.value_name = value_name;
         self
     }
 
@@ -257,8 +266,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::opt_flag("arg1").desc("Argument 1").short("a"),
-                ArgSpec::opt_flag("arg2").desc("Argument 2").short("b"),
+                ArgSpec::opt_flag("arg1").help("Argument 1").short("a"),
+                ArgSpec::opt_flag("arg2").help("Argument 2").short("b"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -275,9 +284,9 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::opt_value("arg1").desc("Argument 1").short("a"),
-                ArgSpec::opt_value("arg2").desc("Argument 2").short("b"),
-                ArgSpec::opt_value("arg3").desc("Argument 3").short("c"),
+                ArgSpec::opt_value("arg1").help("Argument 1").short("a"),
+                ArgSpec::opt_value("arg2").help("Argument 2").short("b"),
+                ArgSpec::opt_value("arg3").help("Argument 3").short("c"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -296,8 +305,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::arg("arg1").desc("Argument 1"),
-                ArgSpec::arg("arg2").desc("Argument 2"),
+                ArgSpec::arg("arg1").help("Argument 1"),
+                ArgSpec::arg("arg2").help("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -310,8 +319,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::arg("arg1").desc("Argument 1"),
-                ArgSpec::arg("arg2").zero_or_one().desc("Argument 2"),
+                ArgSpec::arg("arg1").help("Argument 1"),
+                ArgSpec::arg("arg2").zero_or_one().help("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
