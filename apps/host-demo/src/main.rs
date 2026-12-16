@@ -1,4 +1,4 @@
-use const_args::{ArgParser, ArgSpec};
+use const_args::{Arg, ArgParser, ArgSpec};
 use std::env;
 
 fn main() {
@@ -25,28 +25,27 @@ fn main() {
             };
             let arg_parser = {
                 const ARG_SPECS: &[ArgSpec] = &[
-                    ArgSpec::opt_flag("help").short("h"),
-                    ArgSpec::opt_flag("flag1").short("f"),
-                    ArgSpec::opt_flag("flag2").short("g"),
-                    ArgSpec::opt_value("value1").short("v"),
-                    ArgSpec::opt_value("value2").short("w"),
-                    ArgSpec::arg("arg1"),
-                    ArgSpec::arg("arg2"),
+                    ArgSpec::opt_flag("help").short("h").help("Show help").break_parsing(),
+                    ArgSpec::opt_flag("flag1").short("f").help("Flag 1"),
+                    ArgSpec::opt_flag("flag2").short("g").help("Flag 2"),
+                    ArgSpec::opt_value("value1").short("v").help("Value 1"),
+                    ArgSpec::opt_value("value2").short("w").help("Value 2"),
+                    ArgSpec::positional("arg1").help("Argument 1"),
+                    ArgSpec::positional("arg2").help("Argument 2"),
                 ];
                 ArgParser::new(ARG_SPECS)
             };
-            if let Err(err) = arg_parser.parse(iter, |arg_spec, value| {
-                match arg_spec.name {
-                    "help" => { args.help = true; return false; }
-                    "flag1" => args.flag1 = true,
-                    "flag2" => args.flag2 = true,
-                    "value1" => args.value1 = Some(value),
-                    "value2" => args.value2 = Some(value),
-                    "arg1" => args.arg1 = Some(value),
-                    "arg2" => args.arg2 = Some(value),
+            if let Err(err) = arg_parser.parse(iter, |arg| {
+                match arg {
+                    Arg::OptFlag("help") => args.help = true,
+                    Arg::OptFlag("flag1") => args.flag1 = true,
+                    Arg::OptFlag("flag2") => args.flag2 = true,
+                    Arg::OptValue("value1", value) => args.value1 = Some(value),
+                    Arg::OptValue("value2", value) => args.value2 = Some(value),
+                    Arg::Positional("arg1", value) => args.arg1 = Some(value),
+                    Arg::Positional("arg2", value) => args.arg2 = Some(value),
                     _ => (),
                 }
-                true
             }) {
                 panic!("Error parsing arguments: {}", err);
             }

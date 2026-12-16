@@ -17,6 +17,13 @@ pub enum ArgParserError {
     MissingArgument,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arg<'a> {
+    OptFlag(&'a str),
+    OptValue(&'a str, &'a str),
+    Positional(&'a str, &'a str),
+}
+
 #[derive(PartialEq, Eq, Debug)]
 pub enum ArgType {
     OptFlag,
@@ -41,6 +48,7 @@ pub struct ArgSpec {
     pub short: &'static str,
     pub help: &'static str,
     pub value_name: &'static str,
+    pub break_parsing: bool,
 }
 
 impl ArgSpec {
@@ -53,6 +61,7 @@ impl ArgSpec {
             short: "",
             help: "",
             value_name: "",
+            break_parsing: false,
         }
     }
 
@@ -65,10 +74,11 @@ impl ArgSpec {
             short: "",
             help: "",
             value_name: "VAL",
+            break_parsing: false,
         }
     }
 
-    pub const fn arg(name: &'static str) -> Self {
+    pub const fn positional(name: &'static str) -> Self {
         Self {
             name,
             arg_type: ArgType::Positional,
@@ -77,6 +87,7 @@ impl ArgSpec {
             short: "",
             help: "",
             value_name: "",
+            break_parsing: false,
         }
     }
 
@@ -102,6 +113,11 @@ impl ArgSpec {
 
     pub const fn help(mut self, help: &'static str) -> Self {
         self.help = help;
+        self
+    }
+
+    pub const fn break_parsing(mut self) -> Self {
+        self.break_parsing = true;
         self
     }
 
@@ -148,7 +164,7 @@ impl ArgParser {
         Self { arg_specs }
     }
 
-    pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(&ArgSpec, &'a str) -> bool)
+    pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(Arg<'a>))
     -> Result<(), ArgParserError> {
         enum State {
             Initial,
@@ -175,12 +191,14 @@ impl ArgParser {
                         if let Some(arg_spec) = arg_spec {
                             if arg_spec.is_opt_value() {
                                 if let Some(value) = value {
-                                    if !func(arg_spec, crate::unquote(value)) { return Ok(()); }
+                                    func(Arg::OptValue(arg_spec.name, crate::unquote(value)));
+                                    if arg_spec.break_parsing { return Ok(()); }
                                 } else {
                                     state = State::OptValue;
                                 }
                             } else if value.is_none() {
-                                if !func(arg_spec, "true") { return Ok(()); }
+                                func(Arg::OptFlag(arg_spec.name));
+                                if arg_spec.break_parsing { return Ok(()); }
                             } else {
                                 return Err(ArgParserError::UnexpectedOptValue);
                             }
@@ -195,13 +213,15 @@ impl ArgParser {
                             if arg_spec.is_opt_value() {
                                 state = State::OptValue;
                             } else {
-                                if !func(arg_spec, "true") { return Ok(()); }
+                                func(Arg::OptFlag(arg_spec.name));
+                                if arg_spec.break_parsing { return Ok(()); }
                             }
                         } else {
                             return Err(ArgParserError::UnknownOption);
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
-                        if !func(arg_spec, crate::unquote(arg)) { return Ok(()); }
+                        func(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+                        if arg_spec.break_parsing { return Ok(()); }
                     } else {
                         return Err(ArgParserError::UnexpectedOptValue);
                     }
@@ -210,7 +230,8 @@ impl ArgParser {
                     if arg.starts_with("-") {
                         return Err(ArgParserError::MissingOptValue);
                     } else if let Some(arg_spec) = arg_spec {
-                        if !func(arg_spec, crate::unquote(arg)) { return Ok(()); }
+                        func(Arg::OptValue(arg_spec.name, crate::unquote(arg)));
+                        if arg_spec.break_parsing { return Ok(()); }
                     }
                     state = State::Initial;
                 }
@@ -240,7 +261,34 @@ impl ArgParser {
     }
 
     pub async fn print_help<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        writer.write(b"Usage: ...").await?;
+        let max_long_len = self.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
+        for arg_spec in self.arg_specs.iter() {
+            if arg_spec.is_positional() { continue; }
+            if arg_spec.short.is_empty() {
+                writer.write(b"   ").await?;
+            } else {
+                writer.write(b"-").await?;
+                writer.write(arg_spec.short.as_bytes()).await?;
+            }
+            let padding_len = if arg_spec.long.is_empty() {
+                4 + max_long_len
+            } else {
+                if arg_spec.short.is_empty() {
+                    writer.write(b"  --").await?;
+                } else {
+                    writer.write(b", --").await?;
+                }
+                writer.write(arg_spec.long.as_bytes()).await?;
+                max_long_len - arg_spec.long.len()
+            };
+            if !arg_spec.help.is_empty() {
+                for _ in 0..padding_len + 2 {
+                    writer.write(b" ").await?;
+                }
+                writer.write(arg_spec.help.as_bytes()).await?;
+            }
+            writer.write(b"\n").await?;
+        }
         Ok(())
     }
 
@@ -267,12 +315,18 @@ mod tests {
             for (input, expected) in cases.iter() {
                 result.clear();
                 let args = Args::new(input);
-                arg_parser.parse(args, |arg_spec, value| {
+                arg_parser.parse(args, |arg| {
                     if !result.is_empty() { result.push(' '); }
-                    if arg_spec.is_opt_flag() {
-                        result.push_str(&alloc::format!("{}=true", arg_spec.name));
-                    } else {
-                        result.push_str(&alloc::format!("{}=[{}]", arg_spec.name, value));
+                    match arg {
+                        Arg::OptFlag(name) => {
+                            result.push_str(&alloc::format!("{}=true", name));
+                        }
+                        Arg::OptValue(name, value) => {
+                            result.push_str(&alloc::format!("{}=[{}]", name, value));
+                        }
+                        Arg::Positional(name, value) => {
+                            result.push_str(&alloc::format!("{}=[{}]", name, value));
+                        }
                     }
                 }).unwrap_or_else(|err| {
                     result.clear();
@@ -323,8 +377,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::arg("arg1").help("Argument 1"),
-                ArgSpec::arg("arg2").help("Argument 2"),
+                ArgSpec::positional("arg1").help("Argument 1"),
+                ArgSpec::positional("arg2").help("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -337,8 +391,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::arg("arg1").help("Argument 1"),
-                ArgSpec::arg("arg2").zero_or_one().help("Argument 2"),
+                ArgSpec::positional("arg1").help("Argument 1"),
+                ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
             ];
             ArgParser::new(ARG_SPECS)
         };
@@ -353,11 +407,12 @@ mod tests {
     #[cfg(feature = "std")]
     #[test]
     fn test_print_help_std() {
-        let arg_parser = ArgParser::new(&[]);
+        const ARG_SPECS: &[ArgSpec] = &[ArgSpec::opt_flag("flag")];
+        let arg_parser = ArgParser::new(ARG_SPECS);
         let mut output = std::vec::Vec::new();
 
         arg_parser.print_help_std(&mut output).unwrap();
 
-        assert_eq!(output, b"Usage: ...");
+        assert_eq!(output, b"- flag\n");
     }
 }
