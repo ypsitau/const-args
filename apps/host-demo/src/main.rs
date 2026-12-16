@@ -13,7 +13,7 @@ fn main() {
         arg2: Option<&'a str>,
     }
     impl<'a> Args<'a> {
-        fn parse(iter: impl Iterator<Item = &'a str>) -> Self {
+        fn parse(iter: &mut impl Iterator<Item = &'a str>) -> Self {
             let mut args = Self {
                 help: false,
                 flag1: false,
@@ -57,6 +57,6 @@ fn main() {
         }
     }
     let args: Vec<_> = env::args().collect();
-    let args_parsed = Args::parse(args.iter().map(String::as_str));
+    let args_parsed = Args::parse(&mut args.iter().map(String::as_str));
     println!("{:?}", args_parsed);
 }

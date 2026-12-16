@@ -164,7 +164,7 @@ impl ArgParser {
         Self { arg_specs }
     }
 
-    pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(Arg<'a>))
+    pub fn parse<'a>(&self, args: &mut impl Iterator<Item = &'a str>, mut func: impl FnMut(Arg<'a>))
     -> Result<(), ArgParserError> {
         enum State {
             Initial,
@@ -177,7 +177,9 @@ impl ArgParser {
         for arg in args.skip(1) {
             match state {
                 State::Initial => {
-                    if arg.starts_with("--") {
+                    if arg == "--" {
+                        break;
+                    } else if arg.starts_with("--") {
                         let arg = &arg[2..];
                         let mut long_name = arg;
                         if let Some((first, second)) = arg.split_once('=') {
@@ -191,7 +193,8 @@ impl ArgParser {
                         if let Some(arg_spec) = arg_spec {
                             if arg_spec.is_opt_value() {
                                 if let Some(value) = value {
-                                    func(Arg::OptValue(arg_spec.name, crate::unquote(value)));
+                                    let value = crate::unquote(value);
+                                    func(Arg::OptValue(arg_spec.name, value));
                                     if arg_spec.break_parsing { return Ok(()); }
                                 } else {
                                     state = State::OptValue;
@@ -220,7 +223,8 @@ impl ArgParser {
                             return Err(ArgParserError::UnknownOption);
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
-                        func(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+                        let value = crate::unquote(arg);
+                        func(Arg::Positional(arg_spec.name, value));
                         if arg_spec.break_parsing { return Ok(()); }
                     } else {
                         return Err(ArgParserError::UnexpectedOptValue);
@@ -230,7 +234,8 @@ impl ArgParser {
                     if arg.starts_with("-") {
                         return Err(ArgParserError::MissingOptValue);
                     } else if let Some(arg_spec) = arg_spec {
-                        func(Arg::OptValue(arg_spec.name, crate::unquote(arg)));
+                        let value = crate::unquote(arg);
+                        func(Arg::OptValue(arg_spec.name, value));
                         if arg_spec.break_parsing { return Ok(()); }
                     }
                     state = State::Initial;
@@ -314,8 +319,8 @@ mod tests {
             let mut result = alloc::string::String::new();
             for (input, expected) in cases.iter() {
                 result.clear();
-                let args = Args::new(input);
-                arg_parser.parse(args, |arg| {
+                let mut args = Args::new(input);
+                arg_parser.parse(&mut args, |arg| {
                     if !result.is_empty() { result.push(' '); }
                     match arg {
                         Arg::OptFlag(name) => {
