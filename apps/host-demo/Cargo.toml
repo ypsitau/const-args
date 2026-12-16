@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-const-args = { path = "../../const-args" }
+const-args = { path = "../../const-args", features = ["std"] }

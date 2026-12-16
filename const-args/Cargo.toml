@@ -8,5 +8,12 @@ description = "A no_std, allocation-free argument parser with static argument sp
 repository = "https://github.com/ypsitau/const-args"
 readme = { workspace = true }
 
+[features]
+std = ["dep:embedded-io-adapters", "embedded-io-adapters/std"]
+
 [dependencies]
 thiserror = { workspace = true }
+embassy-futures = { workspace = true }
+embedded-io = { workspace = true }
+embedded-io-adapters = { workspace = true, optional = true }
+embedded-io-async = { workspace = true }

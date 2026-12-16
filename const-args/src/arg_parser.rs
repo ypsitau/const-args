@@ -1,3 +1,7 @@
+use crate::blocking_writer::BlockingWriter;
+#[cfg(feature = "std")]
+use embedded_io_adapters::std::FromStd;
+
 #[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgParserError {
     #[error("Unknown option")]
@@ -144,7 +148,7 @@ impl ArgParser {
         Self { arg_specs }
     }
 
-    pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(&ArgSpec, &'a str))
+    pub fn parse<'a>(&self, args: impl Iterator<Item = &'a str>, mut func: impl FnMut(&ArgSpec, &'a str) -> bool)
     -> Result<(), ArgParserError> {
         enum State {
             Initial,
@@ -171,12 +175,12 @@ impl ArgParser {
                         if let Some(arg_spec) = arg_spec {
                             if arg_spec.is_opt_value() {
                                 if let Some(value) = value {
-                                    func(arg_spec, crate::unquote(value));
+                                    if !func(arg_spec, crate::unquote(value)) { return Ok(()); }
                                 } else {
                                     state = State::OptValue;
                                 }
                             } else if value.is_none() {
-                                func(arg_spec, "true");
+                                if !func(arg_spec, "true") { return Ok(()); }
                             } else {
                                 return Err(ArgParserError::UnexpectedOptValue);
                             }
@@ -191,13 +195,13 @@ impl ArgParser {
                             if arg_spec.is_opt_value() {
                                 state = State::OptValue;
                             } else {
-                                func(arg_spec, "true");
+                                if !func(arg_spec, "true") { return Ok(()); }
                             }
                         } else {
                             return Err(ArgParserError::UnknownOption);
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
-                        func(arg_spec, crate::unquote(arg));
+                        if !func(arg_spec, crate::unquote(arg)) { return Ok(()); }
                     } else {
                         return Err(ArgParserError::UnexpectedOptValue);
                     }
@@ -206,7 +210,7 @@ impl ArgParser {
                     if arg.starts_with("-") {
                         return Err(ArgParserError::MissingOptValue);
                     } else if let Some(arg_spec) = arg_spec {
-                        func(arg_spec, crate::unquote(arg));
+                        if !func(arg_spec, crate::unquote(arg)) { return Ok(()); }
                     }
                     state = State::Initial;
                 }
@@ -233,6 +237,20 @@ impl ArgParser {
             *i_arg_spec += 1;
         }
         None
+    }
+
+    pub async fn print_help<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
+        writer.write(b"Usage: ...").await?;
+        Ok(())
+    }
+
+    pub fn print_help_blocking<W: embedded_io::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
+        embassy_futures::block_on(self.print_help(&mut BlockingWriter::new(writer)))
+    }
+
+    #[cfg(feature = "std")]
+    pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
+        self.print_help_blocking(&mut FromStd::new(writer))
     }
 }
 
@@ -330,5 +348,16 @@ mod tests {
             (r#"cmd value-1 value-2"#, "arg1=[value-1] arg2=[value-2]"),
         ];
         do_test(&cases, &arg_parser);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_print_help_std() {
+        let arg_parser = ArgParser::new(&[]);
+        let mut output = std::vec::Vec::new();
+
+        arg_parser.print_help_std(&mut output).unwrap();
+
+        assert_eq!(output, b"Usage: ...");
     }
 }

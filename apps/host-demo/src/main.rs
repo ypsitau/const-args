@@ -4,6 +4,7 @@ use std::env;
 fn main() {
     #[derive(Debug)]
     struct Args<'a> {
+        help: bool,
         flag1: bool,
         flag2: bool,
         value1: Option<&'a str>,
@@ -14,6 +15,7 @@ fn main() {
     impl<'a> Args<'a> {
         fn parse(iter: impl Iterator<Item = &'a str>) -> Self {
             let mut args = Self {
+                help: false,
                 flag1: false,
                 flag2: false,
                 value1: None,
@@ -23,6 +25,7 @@ fn main() {
             };
             let arg_parser = {
                 const ARG_SPECS: &[ArgSpec] = &[
+                    ArgSpec::opt_flag("help").short("h"),
                     ArgSpec::opt_flag("flag1").short("f"),
                     ArgSpec::opt_flag("flag2").short("g"),
                     ArgSpec::opt_value("value1").short("v"),
@@ -34,6 +37,7 @@ fn main() {
             };
             if let Err(err) = arg_parser.parse(iter, |arg_spec, value| {
                 match arg_spec.name {
+                    "help" => { args.help = true; return false; }
                     "flag1" => args.flag1 = true,
                     "flag2" => args.flag2 = true,
                     "value1" => args.value1 = Some(value),
@@ -42,8 +46,13 @@ fn main() {
                     "arg2" => args.arg2 = Some(value),
                     _ => (),
                 }
+                true
             }) {
                 panic!("Error parsing arguments: {}", err);
+            }
+            if args.help {
+                arg_parser.print_help_std(&mut std::io::stderr()).unwrap();
+                std::process::exit(0);
             }
             args
         }
