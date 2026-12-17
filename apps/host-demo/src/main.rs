@@ -33,7 +33,7 @@ fn main() {
                     ArgSpec::positional("arg1").help("Argument 1"),
                     ArgSpec::positional("arg2").help("Argument 2"),
                 ];
-                ArgParser::new(ARG_SPECS)
+                ArgParser::new(ARG_SPECS, Default::default())
             };
             if let Err(err) = arg_parser.parse(iter, |arg| {
                 match arg {

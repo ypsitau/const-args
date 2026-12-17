@@ -2,8 +2,11 @@ use crate::blocking_writer::BlockingWriter;
 #[cfg(feature = "std")]
 use embedded_io_adapters::std::FromStd;
 
+//-----------------------------------------------------------------------------
+// ArgError
+//-----------------------------------------------------------------------------
 #[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArgParserError {
+pub enum ArgError {
     #[error("Unknown option")]
     UnknownOption,
 
@@ -17,13 +20,20 @@ pub enum ArgParserError {
     MissingArgument,
 }
 
+//-----------------------------------------------------------------------------
+// Arg
+//-----------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg<'a> {
+    CmdName(&'a str),
     OptFlag(&'a str),
     OptValue(&'a str, &'a str),
     Positional(&'a str, &'a str),
 }
 
+//-----------------------------------------------------------------------------
+// ArgType
+//-----------------------------------------------------------------------------
 #[derive(PartialEq, Eq, Debug)]
 pub enum ArgType {
     OptFlag,
@@ -31,6 +41,9 @@ pub enum ArgType {
     Positional,
 }
 
+//-----------------------------------------------------------------------------
+// ArgOccurrence
+//-----------------------------------------------------------------------------
 #[derive(Debug)]
 pub enum ArgOccurrence {
     One,
@@ -39,6 +52,9 @@ pub enum ArgOccurrence {
     ZeroOrMore,
 }
 
+//-----------------------------------------------------------------------------
+// ArgSpec
+//-----------------------------------------------------------------------------
 #[derive(Debug)]
 pub struct ArgSpec {
     pub name: &'static str,
@@ -155,17 +171,51 @@ impl ArgSpec {
     }
 }
 
+//-----------------------------------------------------------------------------
+// ArgConfig
+//-----------------------------------------------------------------------------
+
+pub struct ArgConfig {
+    pub cmd_name_at_first: bool,
+}
+
+impl ArgConfig {
+    pub const fn new() -> Self {
+        Self { cmd_name_at_first: true }
+    }
+
+    pub const fn for_subcmd(mut self) -> Self {
+        self.cmd_name_at_first = false;
+        self
+    }
+
+    pub const fn cmd_name_at_first(mut self, cmd_name_at_first: bool) -> Self {
+        self.cmd_name_at_first = cmd_name_at_first;
+        self
+    }
+}
+
+impl Default for ArgConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgParser
+//-----------------------------------------------------------------------------
 pub struct ArgParser {
     arg_specs: &'static [ArgSpec],
+    config: ArgConfig,
 }
 
 impl ArgParser {
-    pub fn new(arg_specs: &'static [ArgSpec]) -> Self {
-        Self { arg_specs }
+    pub fn new(arg_specs: &'static [ArgSpec], config: ArgConfig) -> Self {
+        Self { arg_specs, config }
     }
 
-    pub fn parse<'a>(&self, args: &mut impl Iterator<Item = &'a str>, mut func: impl FnMut(Arg<'a>))
-    -> Result<(), ArgParserError> {
+    pub fn parse<'a>(&self, args: &mut impl Iterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
+    -> Result<(), ArgError> {
         enum State {
             Initial,
             OptValue,
@@ -174,7 +224,12 @@ impl ArgParser {
         let mut state = State::Initial;
         let mut arg_spec = None;
         let mut i_arg_spec = usize::MAX;
-        for arg in args.skip(1) {
+        if self.config.cmd_name_at_first {
+            if let Some(cmdname) = args.next() {
+                handler(Arg::CmdName(cmdname));
+            }
+        }
+        for arg in args {
             match state {
                 State::Initial => {
                     if arg == "--" {
@@ -194,19 +249,19 @@ impl ArgParser {
                             if arg_spec.is_opt_value() {
                                 if let Some(value) = value {
                                     let value = crate::unquote(value);
-                                    func(Arg::OptValue(arg_spec.name, value));
+                                    handler(Arg::OptValue(arg_spec.name, value));
                                     if arg_spec.break_parsing { return Ok(()); }
                                 } else {
                                     state = State::OptValue;
                                 }
                             } else if value.is_none() {
-                                func(Arg::OptFlag(arg_spec.name));
+                                handler(Arg::OptFlag(arg_spec.name));
                                 if arg_spec.break_parsing { return Ok(()); }
                             } else {
-                                return Err(ArgParserError::UnexpectedOptValue);
+                                return Err(ArgError::UnexpectedOptValue);
                             }
                         } else {
-                            return Err(ArgParserError::UnknownOption);
+                            return Err(ArgError::UnknownOption);
                         }
                     } else if arg.starts_with("-") {
                         let arg = &arg[1..];
@@ -216,35 +271,35 @@ impl ArgParser {
                             if arg_spec.is_opt_value() {
                                 state = State::OptValue;
                             } else {
-                                func(Arg::OptFlag(arg_spec.name));
+                                handler(Arg::OptFlag(arg_spec.name));
                                 if arg_spec.break_parsing { return Ok(()); }
                             }
                         } else {
-                            return Err(ArgParserError::UnknownOption);
+                            return Err(ArgError::UnknownOption);
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
                         let value = crate::unquote(arg);
-                        func(Arg::Positional(arg_spec.name, value));
+                        handler(Arg::Positional(arg_spec.name, value));
                         if arg_spec.break_parsing { return Ok(()); }
                     } else {
-                        return Err(ArgParserError::UnexpectedOptValue);
+                        return Err(ArgError::UnexpectedOptValue);
                     }
                 }
                 State::OptValue => {
                     if arg.starts_with("-") {
-                        return Err(ArgParserError::MissingOptValue);
+                        return Err(ArgError::MissingOptValue);
                     } else if let Some(arg_spec) = arg_spec {
                         let value = crate::unquote(arg);
-                        func(Arg::OptValue(arg_spec.name, value));
+                        handler(Arg::OptValue(arg_spec.name, value));
                         if arg_spec.break_parsing { return Ok(()); }
                     }
                     state = State::Initial;
                 }
             }
         }
-        if matches!(state, State::OptValue) { return Err(ArgParserError::MissingOptValue); }
+        if matches!(state, State::OptValue) { return Err(ArgError::MissingOptValue); }
         if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
-            if arg_spec.is_required() { return Err(ArgParserError::MissingArgument); }
+            if arg_spec.is_required() { return Err(ArgError::MissingArgument); }
         }
         Ok(())
     }
@@ -307,6 +362,9 @@ impl ArgParser {
     }
 }
 
+//-----------------------------------------------------------------------------
+// test for ArgParser
+//-----------------------------------------------------------------------------
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +381,9 @@ mod tests {
                 arg_parser.parse(&mut args, |arg| {
                     if !result.is_empty() { result.push(' '); }
                     match arg {
+                        Arg::CmdName(cmd_name) => {
+                            result.push_str(&alloc::format!("cmd=[{}]", cmd_name));
+                        }
                         Arg::OptFlag(name) => {
                             result.push_str(&alloc::format!("{}=true", name));
                         }
@@ -346,16 +407,16 @@ mod tests {
                 ArgSpec::opt_flag("arg1").help("Argument 1").short("a"),
                 ArgSpec::opt_flag("arg2").help("Argument 2").short("b"),
             ];
-            ArgParser::new(ARG_SPECS)
+            ArgParser::new(ARG_SPECS, Default::default())
         };
         let cases = [
-            ("cmd", ""),
-            ("cmd -a", "arg1=true"),
-            ("cmd -b", "arg2=true"),
+            ("cmd", "cmd=[cmd]"),
+            ("cmd -a", "cmd=[cmd] arg1=true"),
+            ("cmd -b", "cmd=[cmd] arg2=true"),
             ("cmd -x", "Error: UnknownOption"),
             ("cmd --xxx", "Error: UnknownOption"),
-            ("cmd -a -b", "arg1=true arg2=true"),
-            ("cmd --arg1 --arg2", "arg1=true arg2=true"),
+            ("cmd -a -b", "cmd=[cmd] arg1=true arg2=true"),
+            ("cmd --arg1 --arg2", "cmd=[cmd] arg1=true arg2=true"),
         ];
         do_test(&cases, &arg_parser);
         //-----------------------------------------------------------------------------------------
@@ -365,18 +426,18 @@ mod tests {
                 ArgSpec::opt_value("arg2").help("Argument 2").short("b"),
                 ArgSpec::opt_value("arg3").help("Argument 3").short("c"),
             ];
-            ArgParser::new(ARG_SPECS)
+            ArgParser::new(ARG_SPECS, Default::default())
         };
         let cases = [
-            ("cmd", ""),
-            (r#"cmd -a value"#, "arg1=[value]"),
-            (r#"cmd -b value"#, "arg2=[value]"),
-            (r#"cmd -a value_a -b value_b"#, "arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1 value_a --arg2 value_b"#, "arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1=value_a --arg2=value_b"#, "arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1="value_a" --arg2="value_b""#, "arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1="value    a" --arg2="value  b""#, "arg1=[value    a] arg2=[value  b]"),
-            (r#"cmd --arg3 value_c"#, "arg3=[value_c]"),
+            ("cmd", "cmd=[cmd]"),
+            (r#"cmd -a value"#, "cmd=[cmd] arg1=[value]"),
+            (r#"cmd -b value"#, "cmd=[cmd] arg2=[value]"),
+            (r#"cmd -a value_a -b value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
+            (r#"cmd --arg1 value_a --arg2 value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
+            (r#"cmd --arg1=value_a --arg2=value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
+            (r#"cmd --arg1="value_a" --arg2="value_b""#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
+            (r#"cmd --arg1="value    a" --arg2="value  b""#, "cmd=[cmd] arg1=[value    a] arg2=[value  b]"),
+            (r#"cmd --arg3 value_c"#, "cmd=[cmd] arg3=[value_c]"),
         ];
         do_test(&cases, &arg_parser);
         //-----------------------------------------------------------------------------------------
@@ -385,12 +446,12 @@ mod tests {
                 ArgSpec::positional("arg1").help("Argument 1"),
                 ArgSpec::positional("arg2").help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS)
+            ArgParser::new(ARG_SPECS, Default::default())
         };
         let cases = [
             ("cmd", "Error: MissingArgument"),
             (r#"cmd value-1"#, "Error: MissingArgument"),
-            (r#"cmd value-1 value-2"#, "arg1=[value-1] arg2=[value-2]"),
+            (r#"cmd value-1 value-2"#, "cmd=[cmd] arg1=[value-1] arg2=[value-2]"),
         ];
         do_test(&cases, &arg_parser);
         //-----------------------------------------------------------------------------------------
@@ -399,12 +460,12 @@ mod tests {
                 ArgSpec::positional("arg1").help("Argument 1"),
                 ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS)
+            ArgParser::new(ARG_SPECS, Default::default())
         };
         let cases = [
             ("cmd", "Error: MissingArgument"),
-            (r#"cmd value-1"#, "arg1=[value-1]"),
-            (r#"cmd value-1 value-2"#, "arg1=[value-1] arg2=[value-2]"),
+            (r#"cmd value-1"#, "cmd=[cmd] arg1=[value-1]"),
+            (r#"cmd value-1 value-2"#, "cmd=[cmd] arg1=[value-1] arg2=[value-2]"),
         ];
         do_test(&cases, &arg_parser);
     }
@@ -413,7 +474,7 @@ mod tests {
     #[test]
     fn test_print_help_std() {
         const ARG_SPECS: &[ArgSpec] = &[ArgSpec::opt_flag("flag")];
-        let arg_parser = ArgParser::new(ARG_SPECS);
+        let arg_parser = ArgParser::new(ARG_SPECS, Default::default());
         let mut output = std::vec::Vec::new();
 
         arg_parser.print_help_std(&mut output).unwrap();
