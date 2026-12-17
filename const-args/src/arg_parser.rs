@@ -177,11 +177,12 @@ impl ArgSpec {
 
 pub struct ArgConfig {
     pub cmd_name_at_first: bool,
+    pub subcmd_separator: &'static str,
 }
 
 impl ArgConfig {
     pub const fn new() -> Self {
-        Self { cmd_name_at_first: true }
+        Self { cmd_name_at_first: true, subcmd_separator: "--" }
     }
 
     pub const fn for_subcmd(mut self) -> Self {
@@ -189,10 +190,12 @@ impl ArgConfig {
         self
     }
 
-    pub const fn cmd_name_at_first(mut self, cmd_name_at_first: bool) -> Self {
-        self.cmd_name_at_first = cmd_name_at_first;
+    pub const fn subcmd_separator(mut self, subcmd_separator: &'static str) -> Self {
+        self.subcmd_separator = subcmd_separator;
         self
     }
+
+
 }
 
 impl Default for ArgConfig {
@@ -225,14 +228,14 @@ impl ArgParser {
         let mut arg_spec = None;
         let mut i_arg_spec = usize::MAX;
         if self.config.cmd_name_at_first {
-            if let Some(cmdname) = args.next() {
-                handler(Arg::CmdName(cmdname));
+            if let Some(cmd_name) = args.next() {
+                handler(Arg::CmdName(cmd_name));
             }
         }
         for arg in args {
             match state {
                 State::Initial => {
-                    if arg == "--" {
+                    if arg == self.config.subcmd_separator {
                         break;
                     } else if arg.starts_with("--") {
                         let arg = &arg[2..];
@@ -373,31 +376,34 @@ mod tests {
 
     #[test]
     fn test_parse() {
-        fn do_test(cases: &[(&str, &str)], arg_parser: &ArgParser) {
+        fn eval_parser(arg_parser: &ArgParser, args: &mut Args) -> alloc::string::String {
             let mut result = alloc::string::String::new();
-            for (input, expected) in cases.iter() {
-                result.clear();
-                let mut args = Args::new(input);
-                arg_parser.parse(&mut args, |arg| {
-                    if !result.is_empty() { result.push(' '); }
-                    match arg {
-                        Arg::CmdName(cmd_name) => {
-                            result.push_str(&alloc::format!("cmd=[{}]", cmd_name));
-                        }
-                        Arg::OptFlag(name) => {
-                            result.push_str(&alloc::format!("{}=true", name));
-                        }
-                        Arg::OptValue(name, value) => {
-                            result.push_str(&alloc::format!("{}=[{}]", name, value));
-                        }
-                        Arg::Positional(name, value) => {
-                            result.push_str(&alloc::format!("{}=[{}]", name, value));
-                        }
+            arg_parser.parse(args, |arg| {
+                if !result.is_empty() { result.push(' '); }
+                match arg {
+                    Arg::CmdName(cmd_name) => {
+                        result.push_str(&alloc::format!("cmd=[{}]", cmd_name));
                     }
-                }).unwrap_or_else(|err| {
-                    result.clear();
-                    result.push_str(&alloc::format!("Error: {:?}", err));
-                });
+                    Arg::OptFlag(name) => {
+                        result.push_str(&alloc::format!("{}=true", name));
+                    }
+                    Arg::OptValue(name, value) => {
+                        result.push_str(&alloc::format!("{}=[{}]", name, value));
+                    }
+                    Arg::Positional(name, value) => {
+                        result.push_str(&alloc::format!("{}=[{}]", name, value));
+                    }
+                }
+            }).unwrap_or_else(|err| {
+                result.clear();
+                result.push_str(&alloc::format!("Error: {:?}", err));
+            });
+            result
+        }
+        fn do_test(cases: &[(&str, &str)], arg_parser: &ArgParser) {
+            for (input, expected) in cases.iter() {
+                let mut args = Args::new(input);
+                let result = eval_parser(arg_parser, &mut args);
                 assert_eq!(result, *expected);
             }
         }
@@ -468,6 +474,29 @@ mod tests {
             (r#"cmd value-1 value-2"#, "cmd=[cmd] arg1=[value-1] arg2=[value-2]"),
         ];
         do_test(&cases, &arg_parser);
+        //-----------------------------------------------------------------------------------------
+        let arg_parser = {
+            const ARG_SPECS: &[ArgSpec] = &[
+                ArgSpec::opt_flag("flag").help("Optional flag"),
+                ArgSpec::opt_value("opt").help("Optional value"),
+                ArgSpec::positional("sub_cmd").help("Sub-command"),
+            ];
+            ArgParser::new(ARG_SPECS, Default::default())
+        };
+        let mut args = Args::new("cmd subcmd --flag --opt=value -- --sub-flag --sub-opt=value value1 value2");
+        assert_eq!(eval_parser(&arg_parser, &mut args), "cmd=[cmd] sub_cmd=[subcmd] flag=true opt=[value]");
+        let arg_parser = {
+            const ARG_SPECS: &[ArgSpec] = &[
+                ArgSpec::opt_flag("flag").help("Optional flag"),
+                ArgSpec::opt_value("opt").help("Optional value"),
+                ArgSpec::opt_flag("sub-flag").help("Optional sub-flag"),
+                ArgSpec::opt_value("sub-opt").help("Optional sub-value"),
+                ArgSpec::positional("arg1").help("Argument 1"),
+                ArgSpec::positional("arg2").help("Argument 2"),
+            ];
+            ArgParser::new(ARG_SPECS, ArgConfig::new().for_subcmd())
+        };
+        assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] arg1=[value1] arg2=[value2]");
     }
 
     #[cfg(feature = "std")]
