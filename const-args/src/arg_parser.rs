@@ -29,6 +29,7 @@ pub enum Arg<'a> {
     OptFlag(&'a str),
     OptValue(&'a str, &'a str),
     Positional(&'a str, &'a str),
+    SubCommand(&'a str),
 }
 
 //-----------------------------------------------------------------------------
@@ -65,6 +66,7 @@ pub struct ArgSpec {
     pub help: &'static str,
     pub value_name: &'static str,
     pub break_parsing: bool,
+    pub as_sub_command: bool,
 }
 
 impl ArgSpec {
@@ -78,6 +80,7 @@ impl ArgSpec {
             help: "",
             value_name: "",
             break_parsing: false,
+            as_sub_command: false,
         }
     }
 
@@ -91,6 +94,7 @@ impl ArgSpec {
             help: "",
             value_name: "VAL",
             break_parsing: false,
+            as_sub_command: false,
         }
     }
 
@@ -104,6 +108,21 @@ impl ArgSpec {
             help: "",
             value_name: "",
             break_parsing: false,
+            as_sub_command: false,
+        }
+    }
+
+    pub const fn sub_command() -> Self {
+        Self {
+            name: "",
+            arg_type: ArgType::Positional,
+            arg_occurrence: ArgOccurrence::One,
+            long: "",
+            short: "",
+            help: "",
+            value_name: "",
+            break_parsing: false,
+            as_sub_command: true,
         }
     }
 
@@ -158,6 +177,8 @@ impl ArgSpec {
 
     pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
 
+    pub const fn is_sub_command(&self) -> bool { self.as_sub_command }
+
     pub const fn is_required(&self) -> bool {
         matches!(self.arg_occurrence, ArgOccurrence::One | ArgOccurrence::OneOrMore)
     }
@@ -177,24 +198,17 @@ impl ArgSpec {
 
 pub struct ArgConfig {
     pub cmd_name_at_first: bool,
-    pub subcmd_separator: &'static str,
 }
 
 impl ArgConfig {
     pub const fn new() -> Self {
-        Self { cmd_name_at_first: true, subcmd_separator: "--" }
+        Self { cmd_name_at_first: true  }
     }
 
-    pub const fn for_subcmd(mut self) -> Self {
+    pub const fn for_sub_command(mut self) -> Self {
         self.cmd_name_at_first = false;
         self
     }
-
-    pub const fn subcmd_separator(mut self, subcmd_separator: &'static str) -> Self {
-        self.subcmd_separator = subcmd_separator;
-        self
-    }
-
 
 }
 
@@ -235,9 +249,7 @@ impl ArgParser {
         for arg in args {
             match state {
                 State::Initial => {
-                    if arg == self.config.subcmd_separator {
-                        break;
-                    } else if arg.starts_with("--") {
+                    if arg.starts_with("--") {
                         let arg = &arg[2..];
                         let mut long_name = arg;
                         if let Some((first, second)) = arg.split_once('=') {
@@ -282,7 +294,12 @@ impl ArgParser {
                         }
                     } else if let Some(arg_spec) = self.next_positional_arg_spec(&mut i_arg_spec) {
                         let value = crate::unquote(arg);
-                        handler(Arg::Positional(arg_spec.name, value));
+                        if arg_spec.as_sub_command {
+                            handler(Arg::SubCommand(value));
+                            break;
+                        } else {
+                            handler(Arg::Positional(arg_spec.name, value));
+                        }
                         if arg_spec.break_parsing { return Ok(()); }
                     } else {
                         return Err(ArgError::UnexpectedOptValue);
@@ -393,6 +410,9 @@ mod tests {
                     Arg::Positional(name, value) => {
                         result.push_str(&alloc::format!("{}=[{}]", name, value));
                     }
+                    Arg::SubCommand(sub_command) => {
+                        result.push_str(&alloc::format!("sub_command=[{}]", sub_command));
+                    }
                 }
             }).unwrap_or_else(|err| {
                 result.clear();
@@ -479,24 +499,22 @@ mod tests {
             const ARG_SPECS: &[ArgSpec] = &[
                 ArgSpec::opt_flag("flag").help("Optional flag"),
                 ArgSpec::opt_value("opt").help("Optional value"),
-                ArgSpec::positional("sub_cmd").help("Sub-command"),
+                ArgSpec::sub_command().help("Sub-command"),
             ];
             ArgParser::new(ARG_SPECS, Default::default())
         };
-        let mut args = Args::new("cmd subcmd --flag --opt=value -- --sub-flag --sub-opt=value value1 value2");
-        assert_eq!(eval_parser(&arg_parser, &mut args), "cmd=[cmd] sub_cmd=[subcmd] flag=true opt=[value]");
+        let mut args = Args::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
+        assert_eq!(eval_parser(&arg_parser, &mut args), "cmd=[cmd] flag=true opt=[value] sub_command=[add]");
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::opt_flag("flag").help("Optional flag"),
-                ArgSpec::opt_value("opt").help("Optional value"),
                 ArgSpec::opt_flag("sub-flag").help("Optional sub-flag"),
                 ArgSpec::opt_value("sub-opt").help("Optional sub-value"),
-                ArgSpec::positional("arg1").help("Argument 1"),
-                ArgSpec::positional("arg2").help("Argument 2"),
+                ArgSpec::positional("sub-arg1").help("Argument 1"),
+                ArgSpec::positional("sub-arg2").help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS, ArgConfig::new().for_subcmd())
+            ArgParser::new(ARG_SPECS, ArgConfig::new().for_sub_command())
         };
-        assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] arg1=[value1] arg2=[value2]");
+        assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] sub-arg1=[value1] sub-arg2=[value2]");
     }
 
     #[cfg(feature = "std")]
