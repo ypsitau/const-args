@@ -30,8 +30,8 @@ fn main() {
                     ArgSpec::opt_flag("flag2").short("g").help("Flag 2"),
                     ArgSpec::opt_value("value1").short("v").help("Value 1"),
                     ArgSpec::opt_value("value2").short("w").help("Value 2"),
-                    ArgSpec::positional("arg1").help("Argument 1"),
-                    ArgSpec::positional("arg2").help("Argument 2"),
+                    ArgSpec::positional("arg1").zero_or_one().help("Argument 1"),
+                    ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
                 ];
                 ArgParser::new(ARG_SPECS, Default::default())
             };

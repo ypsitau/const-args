@@ -1,6 +1,8 @@
 use crate::blocking_writer::BlockingWriter;
 #[cfg(feature = "std")]
 use embedded_io_adapters::std::FromStd;
+#[cfg(feature = "std")]
+extern crate alloc;
 
 //-----------------------------------------------------------------------------
 // ArgError

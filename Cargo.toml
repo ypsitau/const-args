@@ -2,9 +2,9 @@
 resolver = "2"
 members = [
     "const-args",
-    "apps/host-demo",
+    "apps/demo-hello",
 ]
-default-members = ["apps/host-demo"]
+default-members = ["apps/demo-hello"]
 
 [workspace.dependencies]
 thiserror = { version = "2.0.21", default-features = false }
