@@ -79,12 +79,15 @@ struct OwnedNested {
 struct DocHelp<'a> {
     /// Enables detailed output.
     /// This additional detail is not included in help.
+    /// Further details follow.
     verbose: bool,
     /// Select the output file.
     ///
     /// Uses an existing path.
     #[arg(long, help = "Explicit help takes precedence.")]
     output: Option<&'a str>,
+    #[arg(long, long_help = "Explicit long help.")]
+    explicit: bool,
 }
 
 #[derive(Debug, PartialEq, Subcommand)]
@@ -242,10 +245,15 @@ fn field_doc_comments_supply_help_text() {
     let output = core::str::from_utf8(&output).unwrap();
 
     assert!(output.contains("Enables detailed output."));
-    assert!(!output.contains("This additional detail is not included in help."));
     assert!(output.contains("Explicit help takes precedence."));
-    assert!(!output.contains("Select the output file."));
-    assert!(!output.contains("Uses an existing path."));
+    assert!(output.contains("Explicit long help."));
+    assert!(
+        output.contains(
+            "    Enables detailed output.\n    This additional detail is not included in help.\n    Further details follow."
+        )
+    );
+    assert!(output.contains("Select the output file."));
+    assert!(output.contains("Uses an existing path."));
 }
 
 #[test]

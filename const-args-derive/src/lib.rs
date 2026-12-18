@@ -27,6 +27,7 @@ struct Options {
     short: Option<String>,
     long: Option<String>,
     help: Option<String>,
+    long_help: Option<String>,
     value_name: Option<String>,
     default_value: Option<String>,
     subcommand: bool,
@@ -57,26 +58,34 @@ fn kebab(name: &str) -> String {
     out
 }
 
-fn doc_comment(attrs: &[Attribute]) -> Option<String> {
-    attrs.iter().find_map(|attr| {
-        if !attr.path().is_ident("doc") {
-            return None;
-        }
-        let syn::Meta::NameValue(meta) = &attr.meta else {
-            return None;
-        };
-        let syn::Expr::Lit(expr) = &meta.value else {
-            return None;
-        };
-        let syn::Lit::Str(line) = &expr.lit else {
-            return None;
-        };
-        line.value()
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .map(str::to_owned)
-    })
+fn doc_comment(attrs: &[Attribute]) -> Option<(String, Option<String>)> {
+    let lines: Vec<_> = attrs
+        .iter()
+        .filter_map(|attr| {
+            if !attr.path().is_ident("doc") {
+                return None;
+            }
+            let syn::Meta::NameValue(meta) = &attr.meta else {
+                return None;
+            };
+            let syn::Expr::Lit(expr) = &meta.value else {
+                return None;
+            };
+            let syn::Lit::Str(line) = &expr.lit else {
+                return None;
+            };
+            Some(line.value())
+        })
+        .flat_map(|line| {
+            line.lines()
+                .map(|line| line.trim().to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let first = lines.iter().position(|line| !line.is_empty())?;
+    let last = lines.iter().rposition(|line| !line.is_empty())?;
+    let long_help = (last > first).then(|| lines[first..=last].join("\n"));
+    Some((lines[first].clone(), long_help))
 }
 
 fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
@@ -111,6 +120,11 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate help"));
                     }
                     opts.help = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("long_help") {
+                    if opts.long_help.is_some() {
+                        return Err(meta.error("duplicate long_help"));
+                    }
+                    opts.long_help = Some(meta.value()?.parse::<LitStr>()?.value());
                 } else if meta.path.is_ident("value_name") {
                     if opts.value_name.is_some() {
                         return Err(meta.error("duplicate value_name"));
@@ -240,8 +254,13 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
         let ident = field.ident.as_ref().unwrap();
         let name = ident.to_string();
         let mut options = options(&field.attrs, name.strip_prefix("r#").unwrap_or(&name))?;
-        if options.help.is_none() {
-            options.help = doc_comment(&field.attrs);
+        if let Some((help, long_help)) = doc_comment(&field.attrs) {
+            if options.help.is_none() {
+                options.help = Some(help);
+            }
+            if options.long_help.is_none() {
+                options.long_help = long_help;
+            }
         }
         if options.name.is_some() {
             return Err(syn::Error::new_spanned(
@@ -263,6 +282,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.long.is_some()
                 || options.default_value.is_some()
                 || options.help.is_some()
+                || options.long_help.is_some()
                 || options.value_name.is_some()
             {
                 return Err(syn::Error::new_spanned(
@@ -433,6 +453,9 @@ fn body(
         if let Some(help) = &opts.help {
             spec = quote!(#spec.help(#help));
         }
+        if let Some(long_help) = &opts.long_help {
+            spec = quote!(#spec.long_help(#long_help));
+        }
         if let Some(value_name) = &opts.value_name {
             spec = quote!(#spec.value_name(#value_name));
         }
@@ -597,6 +620,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         if opts.short.is_some()
             || opts.long.is_some()
             || opts.help.is_some()
+            || opts.long_help.is_some()
             || opts.value_name.is_some()
             || opts.default_value.is_some()
             || opts.subcommand

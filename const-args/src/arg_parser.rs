@@ -72,6 +72,7 @@ pub struct ArgSpec {
     pub long: &'static str,
     pub short: &'static str,
     pub help: &'static str,
+    pub long_help: &'static str,
     pub value_name: &'static str,
     pub break_parsing: bool,
     pub as_sub_command: bool,
@@ -86,6 +87,7 @@ impl ArgSpec {
             long: name,
             short: "",
             help: "",
+            long_help: "",
             value_name: "",
             break_parsing: false,
             as_sub_command: false,
@@ -100,6 +102,7 @@ impl ArgSpec {
             long: name,
             short: "",
             help: "",
+            long_help: "",
             value_name: "VAL",
             break_parsing: false,
             as_sub_command: false,
@@ -114,6 +117,7 @@ impl ArgSpec {
             long: "",
             short: "",
             help: "",
+            long_help: "",
             value_name: "",
             break_parsing: false,
             as_sub_command: false,
@@ -128,6 +132,7 @@ impl ArgSpec {
             long: "",
             short: "",
             help: "",
+            long_help: "",
             value_name: "",
             break_parsing: false,
             as_sub_command: true,
@@ -161,6 +166,11 @@ impl ArgSpec {
 
     pub const fn help(mut self, help: &'static str) -> Self {
         self.help = help;
+        self
+    }
+
+    pub const fn long_help(mut self, long_help: &'static str) -> Self {
+        self.long_help = long_help;
         self
     }
 
@@ -400,6 +410,13 @@ impl ArgParser {
                 writer.write(arg_spec.help.as_bytes()).await?;
             }
             writer.write(b"\n").await?;
+            if !arg_spec.long_help.is_empty() {
+                for line in arg_spec.long_help.lines() {
+                    writer.write(b"    ").await?;
+                    writer.write(line.as_bytes()).await?;
+                    writer.write(b"\n").await?;
+                }
+            }
         }
         Ok(())
     }
@@ -542,6 +559,6 @@ mod tests {
 
         arg_parser.print_help_std(&mut output).unwrap();
 
-        assert_eq!(output, b"- flag\n");
+        assert_eq!(output, b"     --flag\n");
     }
 }
