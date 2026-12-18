@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "const-args"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "const-args-derive",
  "embassy-futures",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "const-args-derive"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "proc-macro2",
  "quote",
