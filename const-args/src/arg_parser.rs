@@ -25,11 +25,11 @@ pub enum ArgError {
 //-----------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg<'a> {
-    CmdName(&'a str),
+    Command(&'a str),
+    SubCommand(&'a str),
     OptFlag(&'a str),
     OptValue(&'a str, &'a str),
     Positional(&'a str, &'a str),
-    SubCommand(&'a str),
 }
 
 //-----------------------------------------------------------------------------
@@ -197,16 +197,16 @@ impl ArgSpec {
 //-----------------------------------------------------------------------------
 
 pub struct ArgConfig {
-    pub cmd_name_at_first: bool,
+    pub skip_command: bool,
 }
 
 impl ArgConfig {
     pub const fn new() -> Self {
-        Self { cmd_name_at_first: true  }
+        Self { skip_command: false  }
     }
 
-    pub const fn for_sub_command(mut self) -> Self {
-        self.cmd_name_at_first = false;
+    pub const fn skip_command(mut self) -> Self {
+        self.skip_command = true;
         self
     }
 
@@ -241,9 +241,9 @@ impl ArgParser {
         let mut state = State::Initial;
         let mut arg_spec = None;
         let mut i_arg_spec = usize::MAX;
-        if self.config.cmd_name_at_first {
-            if let Some(cmd_name) = args.next() {
-                handler(Arg::CmdName(cmd_name));
+        if !self.config.skip_command {
+            if let Some(name) = args.next() {
+                handler(Arg::Command(name));
             }
         }
         for arg in args {
@@ -398,8 +398,11 @@ mod tests {
             arg_parser.parse(args, |arg| {
                 if !result.is_empty() { result.push(' '); }
                 match arg {
-                    Arg::CmdName(cmd_name) => {
-                        result.push_str(&alloc::format!("cmd=[{}]", cmd_name));
+                    Arg::Command(name) => {
+                        result.push_str(&alloc::format!("cmd=[{}]", name));
+                    }
+                    Arg::SubCommand(name) => {
+                        result.push_str(&alloc::format!("sub_command=[{}]", name));
                     }
                     Arg::OptFlag(name) => {
                         result.push_str(&alloc::format!("{}=true", name));
@@ -410,9 +413,6 @@ mod tests {
                     Arg::Positional(name, value) => {
                         result.push_str(&alloc::format!("{}=[{}]", name, value));
                     }
-                    Arg::SubCommand(sub_command) => {
-                        result.push_str(&alloc::format!("sub_command=[{}]", sub_command));
-                    }
                 }
             }).unwrap_or_else(|err| {
                 result.clear();
@@ -420,12 +420,8 @@ mod tests {
             });
             result
         }
-        fn do_test(cases: &[(&str, &str)], arg_parser: &ArgParser) {
-            for (input, expected) in cases.iter() {
-                let mut args = Args::new(input);
-                let result = eval_parser(arg_parser, &mut args);
-                assert_eq!(result, *expected);
-            }
+        fn eval_parser_input(arg_parser: &ArgParser, input: &str) -> alloc::string::String {
+            eval_parser(arg_parser, &mut Args::new(input))
         }
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
@@ -435,16 +431,13 @@ mod tests {
             ];
             ArgParser::new(ARG_SPECS, Default::default())
         };
-        let cases = [
-            ("cmd", "cmd=[cmd]"),
-            ("cmd -a", "cmd=[cmd] arg1=true"),
-            ("cmd -b", "cmd=[cmd] arg2=true"),
-            ("cmd -x", "Error: UnknownOption"),
-            ("cmd --xxx", "Error: UnknownOption"),
-            ("cmd -a -b", "cmd=[cmd] arg1=true arg2=true"),
-            ("cmd --arg1 --arg2", "cmd=[cmd] arg1=true arg2=true"),
-        ];
-        do_test(&cases, &arg_parser);
+        assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd -a"), "cmd=[cmd] arg1=true");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd -b"), "cmd=[cmd] arg2=true");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd -x"), "Error: UnknownOption");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd --xxx"), "Error: UnknownOption");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd -a -b"), "cmd=[cmd] arg1=true arg2=true");
+        assert_eq!(eval_parser_input(&arg_parser, "cmd --arg1 --arg2"), "cmd=[cmd] arg1=true arg2=true");
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
@@ -454,18 +447,15 @@ mod tests {
             ];
             ArgParser::new(ARG_SPECS, Default::default())
         };
-        let cases = [
-            ("cmd", "cmd=[cmd]"),
-            (r#"cmd -a value"#, "cmd=[cmd] arg1=[value]"),
-            (r#"cmd -b value"#, "cmd=[cmd] arg2=[value]"),
-            (r#"cmd -a value_a -b value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1 value_a --arg2 value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1=value_a --arg2=value_b"#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1="value_a" --arg2="value_b""#, "cmd=[cmd] arg1=[value_a] arg2=[value_b]"),
-            (r#"cmd --arg1="value    a" --arg2="value  b""#, "cmd=[cmd] arg1=[value    a] arg2=[value  b]"),
-            (r#"cmd --arg3 value_c"#, "cmd=[cmd] arg3=[value_c]"),
-        ];
-        do_test(&cases, &arg_parser);
+        assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd -a value"#), "cmd=[cmd] arg1=[value]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd -b value"#), "cmd=[cmd] arg2=[value]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd -a value_a -b value_b"#), "cmd=[cmd] arg1=[value_a] arg2=[value_b]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd --arg1 value_a --arg2 value_b"#), "cmd=[cmd] arg1=[value_a] arg2=[value_b]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd --arg1=value_a --arg2=value_b"#), "cmd=[cmd] arg1=[value_a] arg2=[value_b]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd --arg1="value_a" --arg2="value_b""#), "cmd=[cmd] arg1=[value_a] arg2=[value_b]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd --arg1="value    a" --arg2="value  b""#), "cmd=[cmd] arg1=[value    a] arg2=[value  b]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd --arg3 value_c"#), "cmd=[cmd] arg3=[value_c]");
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
@@ -474,12 +464,9 @@ mod tests {
             ];
             ArgParser::new(ARG_SPECS, Default::default())
         };
-        let cases = [
-            ("cmd", "Error: MissingArgument"),
-            (r#"cmd value-1"#, "Error: MissingArgument"),
-            (r#"cmd value-1 value-2"#, "cmd=[cmd] arg1=[value-1] arg2=[value-2]"),
-        ];
-        do_test(&cases, &arg_parser);
+        assert_eq!(eval_parser_input(&arg_parser, "cmd"), "Error: MissingArgument");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1"#), "Error: MissingArgument");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1 value-2"#), "cmd=[cmd] arg1=[value-1] arg2=[value-2]");
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
@@ -488,12 +475,9 @@ mod tests {
             ];
             ArgParser::new(ARG_SPECS, Default::default())
         };
-        let cases = [
-            ("cmd", "Error: MissingArgument"),
-            (r#"cmd value-1"#, "cmd=[cmd] arg1=[value-1]"),
-            (r#"cmd value-1 value-2"#, "cmd=[cmd] arg1=[value-1] arg2=[value-2]"),
-        ];
-        do_test(&cases, &arg_parser);
+        assert_eq!(eval_parser_input(&arg_parser, "cmd"), "Error: MissingArgument");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1"#), "cmd=[cmd] arg1=[value-1]");
+        assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1 value-2"#), "cmd=[cmd] arg1=[value-1] arg2=[value-2]");
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
@@ -512,7 +496,7 @@ mod tests {
                 ArgSpec::positional("sub-arg1").help("Argument 1"),
                 ArgSpec::positional("sub-arg2").help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS, ArgConfig::new().for_sub_command())
+            ArgParser::new(ARG_SPECS, ArgConfig::new().skip_command())
         };
         assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] sub-arg1=[value1] sub-arg2=[value2]");
     }
