@@ -233,7 +233,7 @@ impl ArgParser {
         Self { arg_specs, config }
     }
 
-    pub fn parse<'a>(&self, args: &mut impl Iterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
+    pub fn parse<'a>(&self, args: impl IntoIterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
     -> Result<(), ArgError> {
         enum State {
             Initial,
@@ -243,6 +243,7 @@ impl ArgParser {
         let mut state = State::Initial;
         let mut arg_spec = None;
         let mut i_arg_spec = usize::MAX;
+        let mut args = args.into_iter();
         if !self.config.skip_command {
             if let Some(name) = args.next() {
                 handler(Arg::Command(name));
