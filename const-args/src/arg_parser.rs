@@ -138,6 +138,11 @@ impl ArgSpec {
         self
     }
 
+    pub const fn optional(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrOne;
+        self
+    }
+
     pub const fn zero_or_more(mut self) -> Self {
         self.arg_occurrence = ArgOccurrence::ZeroOrMore;
         self

@@ -4,6 +4,7 @@ use std::env;
 fn main() {
     #[derive(Debug)]
     struct Args<'a> {
+        cmd_name: &'a str,
         help: bool,
         flag1: bool,
         flag2: bool,
@@ -13,8 +14,9 @@ fn main() {
         arg2: Option<&'a str>,
     }
     impl<'a> Args<'a> {
-        fn parse(iter: &mut impl Iterator<Item = &'a str>) -> Self {
+        fn parse(iter: impl IntoIterator<Item = &'a str>) -> Self {
             let mut args = Self {
+                cmd_name: "",
                 help: false,
                 flag1: false,
                 flag2: false,
@@ -30,13 +32,14 @@ fn main() {
                     ArgSpec::opt_flag("flag2").short("g").help("Flag 2"),
                     ArgSpec::opt_value("value1").short("v").help("Value 1"),
                     ArgSpec::opt_value("value2").short("w").help("Value 2"),
-                    ArgSpec::positional("arg1").zero_or_one().help("Argument 1"),
-                    ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
+                    ArgSpec::positional("arg1").optional().help("Argument 1"),
+                    ArgSpec::positional("arg2").optional().help("Argument 2"),
                 ];
                 ArgParser::new(ARG_SPECS, Default::default())
             };
             if let Err(err) = arg_parser.parse(iter, |arg| {
                 match arg {
+                    Arg::Command(name) => args.cmd_name = name,
                     Arg::OptFlag("help") => args.help = true,
                     Arg::OptFlag("flag1") => args.flag1 = true,
                     Arg::OptFlag("flag2") => args.flag2 = true,
@@ -57,6 +60,6 @@ fn main() {
         }
     }
     let args: Vec<_> = env::args().collect();
-    let args_parsed = Args::parse(&mut args.iter().map(String::as_str));
+    let args_parsed = Args::parse(args.iter().map(String::as_str));
     println!("{:?}", args_parsed);
 }
