@@ -56,7 +56,8 @@ the field name unless a short or long name is specified. String fields are
 required unless wrapped in `Option` or given a default. Field attributes support
 `short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
 `value_name = "..."`, and `default_value = "..."`. Unsupported attributes and
-field types are rejected.
+field types are rejected. The first non-empty line of a field's documentation
+comment is used as its help text when `help = "..."` is not specified.
 
 Mark one final field with `#[command(subcommand)]`; it must have a type deriving
 `Subcommand` or `Option` of that type. Enum variants can be unit variants or

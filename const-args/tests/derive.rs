@@ -75,6 +75,18 @@ struct OwnedNested {
     command: OwnedOuter,
 }
 
+#[derive(Debug, PartialEq, Parser)]
+struct DocHelp<'a> {
+    /// Enables detailed output.
+    /// This additional detail is not included in help.
+    verbose: bool,
+    /// Select the output file.
+    ///
+    /// Uses an existing path.
+    #[arg(long, help = "Explicit help takes precedence.")]
+    output: Option<&'a str>,
+}
+
 #[derive(Debug, PartialEq, Subcommand)]
 enum OwnedOuter {
     Parent {
@@ -221,6 +233,19 @@ fn generated_command_exposes_specs() {
         })
         .unwrap();
     assert!(found);
+}
+
+#[test]
+fn field_doc_comments_supply_help_text() {
+    let mut output = alloc::vec::Vec::new();
+    DocHelp::command().print_help_std(&mut output).unwrap();
+    let output = core::str::from_utf8(&output).unwrap();
+
+    assert!(output.contains("Enables detailed output."));
+    assert!(!output.contains("This additional detail is not included in help."));
+    assert!(output.contains("Explicit help takes precedence."));
+    assert!(!output.contains("Select the output file."));
+    assert!(!output.contains("Uses an existing path."));
 }
 
 #[test]

@@ -4,15 +4,20 @@ use std::env;
 #[derive(Debug, Parser)]
 #[allow(dead_code)]
 struct Args<'a> {
-    #[arg(short = 'h', long, help = "Show help")]
+    /// Show help for the main command
+    #[arg(short, long)]
     help: bool,
-    #[arg(short = 'f', long, help = "Flag 1")]
+    /// Flag 1
+    #[arg(short, long)]
     flag1: bool,
-    #[arg(short = 'g', long, help = "Flag 2")]
+    /// Flag 2
+    #[arg(short = 'g', long)]
     flag2: bool,
-    #[arg(short = 'v', long, help = "Value 1")]
+    /// Value 1
+    #[arg(short = 'v', long)]
     value1: Option<&'a str>,
-    #[arg(short = 'w', long, help = "Value 2")]
+    /// Value 2
+    #[arg(short = 'w', long)]
     value2: Option<&'a str>,
     #[command(subcommand)]
     args_sub: Option<ArgsSub<'a>>,
@@ -22,27 +27,37 @@ struct Args<'a> {
 #[allow(dead_code)]
 enum ArgsSub<'a> {
     Add {
-        #[arg(short = 'h', long, help = "Show help")]
+        /// Show help for the add subcommand
+        #[arg(short = 'h', long)]
         help: bool,
-        #[arg(short = 'f', long, help = "Flag 1")]
+        /// Flag 1 for the add subcommand
+        #[arg(short = 'f', long)]
         aflag1: bool,
-        #[arg(short = 'g', long, help = "Flag 2")]
+        /// Flag 2 for the add subcommand
+        #[arg(short = 'g', long)]
         aflag2: bool,
-        #[arg(short = 'v', long, help = "Value 1")]
+        /// Value 1 for the add subcommand
+        #[arg(short = 'v', long)]
         avalue1: Option<&'a str>,
-        #[arg(short = 'w', long, help = "Value 2")]
+        /// Value 2 for the add subcommand
+        #[arg(short = 'w', long)]
         avalue2: Option<&'a str>,
     },
     Remove {
-        #[arg(short = 'h', long, help = "Show help")]
+        /// Show help for the remove subcommand
+        #[arg(short = 'h', long)]
         help: bool,
-        #[arg(short = 'f', long, help = "Flag 1")]
+        /// Flag 1 for the remove subcommand
+        #[arg(short = 'f', long)]
         rflag1: bool,
-        #[arg(short = 'g', long, help = "Flag 2")]
+        /// Flag 2 for the remove subcommand
+        #[arg(short = 'g', long)]
         rflag2: bool,
-        #[arg(short = 'v', long, help = "Value 1")]
+        /// Value 1 for the remove subcommand
+        #[arg(short = 'v', long)]
         rvalue1: Option<&'a str>,
-        #[arg(short = 'w', long, help = "Value 2")]
+        /// Value 2 for the remove subcommand
+        #[arg(short = 'w', long)]
         rvalue2: Option<&'a str>,
     },
 }

@@ -57,6 +57,28 @@ fn kebab(name: &str) -> String {
     out
 }
 
+fn doc_comment(attrs: &[Attribute]) -> Option<String> {
+    attrs.iter().find_map(|attr| {
+        if !attr.path().is_ident("doc") {
+            return None;
+        }
+        let syn::Meta::NameValue(meta) = &attr.meta else {
+            return None;
+        };
+        let syn::Expr::Lit(expr) = &meta.value else {
+            return None;
+        };
+        let syn::Lit::Str(line) = &expr.lit else {
+            return None;
+        };
+        line.value()
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_owned)
+    })
+}
+
 fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
     let mut opts = Options::default();
     for attr in attrs {
@@ -217,7 +239,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
     for (i, field) in fields.iter().enumerate() {
         let ident = field.ident.as_ref().unwrap();
         let name = ident.to_string();
-        let options = options(&field.attrs, name.strip_prefix("r#").unwrap_or(&name))?;
+        let mut options = options(&field.attrs, name.strip_prefix("r#").unwrap_or(&name))?;
+        if options.help.is_none() {
+            options.help = doc_comment(&field.attrs);
+        }
         if options.name.is_some() {
             return Err(syn::Error::new_spanned(
                 field,

@@ -4,19 +4,26 @@ use std::env;
 #[derive(Debug, Parser)]
 #[allow(dead_code)]
 struct Args<'a> {
-    #[arg(short = 'h', long, help = "Show help")]
+    /// Show help for the main command
+    #[arg(short = 'h', long)]
     help: bool,
-    #[arg(short = 'f', long, help = "Flag 1")]
+    /// Flag 1
+    #[arg(short = 'f', long)]
     flag1: bool,
-    #[arg(short = 'g', long, help = "Flag 2")]
+    /// Flag 2
+    #[arg(short = 'g', long)]
     flag2: bool,
-    #[arg(short = 'v', long, help = "Value 1")]
+    /// Value 1
+    #[arg(short = 'v', long)]
     value1: Option<&'a str>,
-    #[arg(short = 'w', long, help = "Value 2")]
+    /// Value 2
+    #[arg(short = 'w', long)]
     value2: Option<&'a str>,
-    #[arg(help = "Argument 1")]
+    /// Argument 1
+    #[arg()]
     arg1: Option<&'a str>,
-    #[arg(help = "Argument 2")]
+    /// Argument 2
+    #[arg()]
     arg2: Option<&'a str>,
 }
 
