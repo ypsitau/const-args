@@ -21,6 +21,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "demo-subcmd"
+version = "0.1.0"
+dependencies = [
+ "const-args",
+]
+
+[[package]]
 name = "embassy-futures"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
