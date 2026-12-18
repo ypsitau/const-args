@@ -403,19 +403,30 @@ impl ArgParser {
                 writer.write(arg_spec.long.as_bytes()).await?;
                 max_long_len - arg_spec.long.len()
             };
-            if !arg_spec.help.is_empty() {
-                for _ in 0..padding_len + 2 {
-                    writer.write(b" ").await?;
-                }
-                writer.write(arg_spec.help.as_bytes()).await?;
-            }
-            writer.write(b"\n").await?;
             if !arg_spec.long_help.is_empty() {
-                for line in arg_spec.long_help.lines() {
-                    writer.write(b"    ").await?;
+                let mut lines = arg_spec.long_help.lines();
+                if let Some(line) = lines.next() {
+                    for _ in 0..padding_len + 2 {
+                        writer.write(b" ").await?;
+                    }
                     writer.write(line.as_bytes()).await?;
                     writer.write(b"\n").await?;
                 }
+                for line in lines {
+                    for _ in 0..3 + 4 + max_long_len + 1 {
+                        writer.write(b" ").await?;
+                    }
+                    writer.write(line.as_bytes()).await?;
+                    writer.write(b"\n").await?;
+                }
+            } else {
+                if !arg_spec.help.is_empty() {
+                    for _ in 0..padding_len + 2 {
+                        writer.write(b" ").await?;
+                    }
+                    writer.write(arg_spec.help.as_bytes()).await?;
+                }
+                writer.write(b"\n").await?;
             }
         }
         Ok(())
