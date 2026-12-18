@@ -4,7 +4,9 @@ members = [
     "const-args",
     "const-args-derive",
     "apps/demo-hello",
+    "apps/demo-hello-derive",
     "apps/demo-subcmd",
+    "apps/demo-subcmd-derive",
 ]
 default-members = ["apps/demo-hello"]
 

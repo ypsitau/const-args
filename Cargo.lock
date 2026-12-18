@@ -31,7 +31,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "demo-hello-derive"
+version = "0.1.0"
+dependencies = [
+ "const-args",
+]
+
+[[package]]
 name = "demo-subcmd"
+version = "0.1.0"
+dependencies = [
+ "const-args",
+]
+
+[[package]]
+name = "demo-subcmd-derive"
 version = "0.1.0"
 dependencies = [
  "const-args",
