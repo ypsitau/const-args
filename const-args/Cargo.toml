@@ -10,8 +10,10 @@ readme = { workspace = true }
 
 [features]
 std = ["dep:embedded-io-adapters", "embedded-io-adapters/std"]
+derive = ["dep:const-args-derive"]
 
 [dependencies]
+const-args-derive = { path = "../const-args-derive", version = "0.0.2", optional = true }
 thiserror = { workspace = true }
 embassy-futures = { workspace = true }
 embedded-io = { workspace = true }

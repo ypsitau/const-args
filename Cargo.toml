@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "const-args",
+    "const-args-derive",
     "apps/demo-hello",
     "apps/demo-subcmd",
 ]

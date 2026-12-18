@@ -1,0 +1,241 @@
+#![cfg(feature = "derive")]
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{string::String, vec};
+use const_args::{ArgError, Parser, Subcommand};
+
+#[derive(Debug, PartialEq, Parser)]
+struct Cli<'a> {
+    #[arg(short, long)]
+    verbose: bool,
+    #[arg(short = 'o', long)]
+    output: Option<&'a str>,
+    #[command(subcommand)]
+    command: Option<Command<'a>>,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum Command<'a> {
+    Add {
+        name: &'a str,
+        #[arg(long, default_value = "normal")]
+        mode: &'a str,
+    },
+    Remove {
+        #[arg(short)]
+        force: bool,
+        name: &'a str,
+    },
+    List,
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct Owned {
+    #[arg(long)]
+    output: String,
+    #[command(subcommand)]
+    command: OwnedCommand,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum OwnedCommand {
+    Add { name: String },
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct Nested<'a> {
+    #[command(subcommand)]
+    command: Outer<'a>,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum Outer<'a> {
+    Parent {
+        #[command(subcommand)]
+        command: Inner<'a>,
+    },
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum Inner<'a> {
+    Child { value: &'a str },
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct Mixed<'a> {
+    borrowed: &'a str,
+    owned: String,
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct OwnedNested {
+    #[command(subcommand)]
+    command: OwnedOuter,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum OwnedOuter {
+    Parent {
+        #[command(subcommand)]
+        command: OwnedCommand,
+    },
+}
+
+#[test]
+fn borrowed_subcommand_reuses_input() {
+    let input = String::from("target");
+    let cli =
+        Cli::try_parse_from(["app", "-v", "--output", input.as_str(), "add", "item"]).unwrap();
+    assert_eq!(cli.output, Some("target"));
+    assert_eq!(cli.output.unwrap().as_ptr(), input.as_ptr());
+    assert_eq!(
+        cli.command,
+        Some(Command::Add {
+            name: "item",
+            mode: "normal"
+        })
+    );
+}
+
+#[test]
+fn owned_iterator_and_subcommand() {
+    let args = vec!["app", "--output=abc", "add", "item"]
+        .into_iter()
+        .map(String::from);
+    assert_eq!(
+        Owned::try_parse_owned_from(args).unwrap(),
+        Owned {
+            output: String::from("abc"),
+            command: OwnedCommand::Add {
+                name: String::from("item")
+            }
+        }
+    );
+}
+
+#[test]
+fn errors_and_optional_subcommand() {
+    assert_eq!(
+        Cli::try_parse_from(["app", "unknown"]),
+        Err(ArgError::UnknownSubcommand)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "remove"]),
+        Err(ArgError::MissingArgument)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "-v", "-v"]),
+        Err(ArgError::DuplicateArgument)
+    );
+    assert_eq!(
+        Owned::try_parse_owned_from(["app", "--output", "x"]),
+        Err(ArgError::MissingArgument)
+    );
+    assert_eq!(Cli::try_parse_from(["app"]).unwrap().command, None);
+    assert_eq!(
+        Cli::try_parse_from(["app", "list"]).unwrap().command,
+        Some(Command::List)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "--output"]),
+        Err(ArgError::MissingOptValue)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "add", "x", "--unknown"]),
+        Err(ArgError::UnknownOption)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "--"]),
+        Err(ArgError::UnknownOption)
+    );
+    assert_eq!(
+        Cli::try_parse_from(["app", "-"]),
+        Err(ArgError::UnknownOption)
+    );
+}
+
+#[test]
+fn nested_subcommands_and_owned_from_borrowed() {
+    assert_eq!(
+        Nested::try_parse_from(["app", "parent", "child", "value"]).unwrap(),
+        Nested {
+            command: Outer::Parent {
+                command: Inner::Child { value: "value" }
+            }
+        },
+    );
+    assert_eq!(
+        Owned::try_parse_from(["app", "--output", "abc", "add", "item"]).unwrap(),
+        Owned {
+            output: String::from("abc"),
+            command: OwnedCommand::Add {
+                name: String::from("item")
+            }
+        }
+    );
+    assert_eq!(
+        Mixed::try_parse_from(["app", "borrowed", "owned"]).unwrap(),
+        Mixed {
+            borrowed: "borrowed",
+            owned: String::from("owned")
+        }
+    );
+    assert_eq!(
+        OwnedNested::try_parse_owned_from(
+            ["app", "parent", "add", "value"]
+                .into_iter()
+                .map(String::from)
+        )
+        .unwrap(),
+        OwnedNested {
+            command: OwnedOuter::Parent {
+                command: OwnedCommand::Add {
+                    name: String::from("value")
+                }
+            }
+        }
+    );
+}
+
+#[test]
+fn generated_command_exposes_specs() {
+    let mut found = false;
+    Cli::command()
+        .parse(["app", "--verbose"], |arg| {
+            if matches!(arg, const_args::Arg::OptFlag("verbose")) {
+                found = true;
+            }
+        })
+        .unwrap();
+    assert!(found);
+    assert!(Command::command_for("missing").is_err());
+    let mut found = false;
+    Command::command_for("remove")
+        .unwrap()
+        .parse(["-f", "name"], |arg| {
+            if matches!(arg, const_args::Arg::OptFlag("force")) {
+                found = true;
+            }
+        })
+        .unwrap();
+    assert!(found);
+}
+
+#[test]
+fn parse_each_preserves_iterator_and_early_break() {
+    const SPECS: &[const_args::ArgSpec] = &[
+        const_args::ArgSpec::opt_flag("help").break_parsing(),
+        const_args::ArgSpec::positional("required"),
+    ];
+    let parser = const_args::ArgParser::new(SPECS, const_args::ArgConfig::new());
+    let mut args = vec![
+        String::from("app"),
+        String::from("--help"),
+        String::from("remaining"),
+    ]
+    .into_iter();
+    parser.parse_each(&mut args, |_| {}).unwrap();
+    assert_eq!(args.next().as_deref(), Some("remaining"));
+}

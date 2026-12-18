@@ -6,3 +6,71 @@ A no_std, allocation-free argument parser with static argument specifications.
 
 - No dynamic memory allocation
 - Works in `no_std` environments
+
+## Derive
+
+Enable the optional `derive` feature to generate parsers with clap-style names:
+
+```toml
+const-args = { version = "0.0.2", features = ["derive"] }
+```
+
+```rust
+use const_args::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+struct Cli<'a> {
+    #[arg(short, long)]
+    verbose: bool,
+    #[arg(short, long)]
+    output: Option<&'a str>,
+    #[command(subcommand)]
+    command: Option<Command<'a>>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command<'a> {
+    Add { name: &'a str },
+    Remove { name: &'a str },
+}
+
+let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
+# Ok::<(), const_args::ArgError>(())
+```
+
+`try_parse_from` takes an iterator of `&str`, including the command name as its
+first element. Borrowed fields refer directly to the input: the input must
+outlive the result, and parsing does not allocate. The parser and generated
+borrowed code work with `no_std` and without `alloc`.
+
+For structs and subcommands without borrowed fields, the additional
+`try_parse_owned_from` accepts items implementing `AsRef<str>`, including an
+iterator of `String`. It does not collect the iterator; `String` output fields
+allocate when their values are copied. For an owned output type,
+`try_parse_from` also works with borrowed input.
+
+Supported fields are `bool`, `&str`, `String`, and `Option<&str>` or
+`Option<String>`. String fields without `short` or `long` are positional;
+otherwise they are options. A boolean is a flag, with a long name inferred from
+the field name unless a short or long name is specified. String fields are
+required unless wrapped in `Option` or given a default. Field attributes support
+`short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
+`value_name = "..."`, and `default_value = "..."`. Unsupported attributes and
+field types are rejected.
+
+Mark one final field with `#[command(subcommand)]`; it must have a type deriving
+`Subcommand` or `Option` of that type. Enum variants can be unit variants or
+have named fields, including another subcommand. Their default names use
+kebab-case; override a name with `#[command(name = "name")]`.
+
+`Cli::command()` and `Command::command_for("add")` expose the generated static
+argument specifications as `ArgParser`s for help printing. Help flags and
+process exit are not automatic. The generated parsers return `ArgError` rather
+than printing or exiting.
+
+This is a subset of clap, not a compatibility implementation. Repeated
+arguments, type conversion beyond strings, tuple variants, multiple lifetimes
+and generic types are not yet supported. `try_parse_owned_from` is not
+available when the output contains borrowed fields. The macro currently expects
+the dependency to be named `const_args` in the consuming crate. The special
+`--` end-of-options marker is not currently supported.

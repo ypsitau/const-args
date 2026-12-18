@@ -1,0 +1,690 @@
+use proc_macro::TokenStream;
+use proc_macro2::{Span, TokenStream as Tokens};
+use quote::{format_ident, quote};
+use syn::{
+    Attribute, Data, DeriveInput, Fields, GenericArgument, GenericParam, Ident, LitChar, LitStr,
+    PathArguments, Type, parse_macro_input,
+};
+
+#[proc_macro_derive(Parser, attributes(arg, command))]
+pub fn derive_parser(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expand_parser(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[proc_macro_derive(Subcommand, attributes(arg, command))]
+pub fn derive_subcommand(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expand_subcommand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[derive(Default)]
+struct Options {
+    short: Option<String>,
+    long: Option<String>,
+    help: Option<String>,
+    value_name: Option<String>,
+    default_value: Option<String>,
+    subcommand: bool,
+    name: Option<String>,
+}
+
+fn kebab(name: &str) -> String {
+    let name = name.strip_prefix("r#").unwrap_or(name);
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '_' {
+            out.push('-');
+        } else if c.is_uppercase() {
+            if i != 0
+                && chars[i - 1] != '_'
+                && (chars[i - 1].is_lowercase()
+                    || chars[i - 1].is_numeric()
+                    || chars.get(i + 1).is_some_and(|next| next.is_lowercase()))
+            {
+                out.push('-');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
+    let mut opts = Options::default();
+    for attr in attrs {
+        if attr.path().is_ident("arg") {
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("short") {
+                    if opts.short.is_some() {
+                        return Err(meta.error("duplicate short"));
+                    }
+                    let short = if meta.input.peek(syn::Token![=]) {
+                        meta.value()?.parse::<LitChar>()?.value().to_string()
+                    } else {
+                        name.chars()
+                            .next()
+                            .ok_or_else(|| meta.error("empty field name"))?
+                            .to_string()
+                    };
+                    opts.short = Some(short);
+                } else if meta.path.is_ident("long") {
+                    if opts.long.is_some() {
+                        return Err(meta.error("duplicate long"));
+                    }
+                    opts.long = Some(if meta.input.peek(syn::Token![=]) {
+                        meta.value()?.parse::<LitStr>()?.value()
+                    } else {
+                        kebab(name)
+                    });
+                } else if meta.path.is_ident("help") {
+                    if opts.help.is_some() {
+                        return Err(meta.error("duplicate help"));
+                    }
+                    opts.help = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("value_name") {
+                    if opts.value_name.is_some() {
+                        return Err(meta.error("duplicate value_name"));
+                    }
+                    opts.value_name = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("default_value") {
+                    if opts.default_value.is_some() {
+                        return Err(meta.error("duplicate default_value"));
+                    }
+                    opts.default_value = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else {
+                    return Err(meta.error("unsupported arg attribute"));
+                }
+                Ok(())
+            })?;
+        } else if attr.path().is_ident("command") {
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("subcommand") {
+                    if opts.subcommand {
+                        return Err(meta.error("duplicate subcommand"));
+                    }
+                    opts.subcommand = true;
+                } else if meta.path.is_ident("name") {
+                    if opts.name.is_some() {
+                        return Err(meta.error("duplicate name"));
+                    }
+                    opts.name = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else {
+                    return Err(meta.error("unsupported command attribute"));
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(opts)
+}
+
+fn option_inner(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else { return None };
+    let seg = path.path.segments.last()?;
+    if seg.ident != "Option" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(args) = &seg.arguments else {
+        return None;
+    };
+    if args.args.len() != 1 {
+        return None;
+    }
+    match args.args.first()? {
+        GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    }
+}
+
+fn is_type(ty: &Type, name: &str) -> bool {
+    matches!(ty, Type::Path(p) if p.qself.is_none() && p.path.segments.last().is_some_and(|s| s.ident == name))
+}
+
+fn is_str_ref(ty: &Type) -> bool {
+    matches!(ty, Type::Reference(r) if r.mutability.is_none() && is_type(&r.elem, "str"))
+}
+
+fn lifetime(input: &DeriveInput) -> syn::Result<(syn::Lifetime, bool)> {
+    let mut found = None;
+    for param in &input.generics.params {
+        match param {
+            GenericParam::Lifetime(lt) if found.is_none() => found = Some(lt.lifetime.clone()),
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    param,
+                    "only one lifetime parameter is supported",
+                ));
+            }
+        }
+    }
+    let has_lifetime = found.is_some();
+    Ok((
+        found.unwrap_or_else(|| syn::Lifetime::new("'__const_args", Span::call_site())),
+        has_lifetime,
+    ))
+}
+
+fn validate_lifetimes(
+    fields: &Fields,
+    lifetime: &syn::Lifetime,
+    has_lifetime: bool,
+) -> syn::Result<()> {
+    for field in fields_info(fields)? {
+        if let Type::Reference(reference) = field.inner {
+            if is_str_ref(field.inner)
+                && (!has_lifetime || reference.lifetime.as_ref() != Some(lifetime))
+            {
+                return Err(syn::Error::new_spanned(
+                    reference,
+                    "borrowed string fields must use the type's lifetime parameter",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+struct FieldInfo<'a> {
+    ident: &'a Ident,
+    local: Ident,
+    inner: &'a Type,
+    optional: bool,
+    flag: bool,
+    options: Options,
+}
+
+fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
+    let fields = match fields {
+        Fields::Named(fields) => &fields.named,
+        Fields::Unit => return Ok(Vec::new()),
+        Fields::Unnamed(fields) => {
+            return Err(syn::Error::new_spanned(
+                fields,
+                "tuple fields are not supported",
+            ));
+        }
+    };
+    let mut result = Vec::new();
+    let mut has_subcommand = false;
+    for (i, field) in fields.iter().enumerate() {
+        let ident = field.ident.as_ref().unwrap();
+        let name = ident.to_string();
+        let options = options(&field.attrs, name.strip_prefix("r#").unwrap_or(&name))?;
+        if options.name.is_some() {
+            return Err(syn::Error::new_spanned(
+                field,
+                "command name is only supported on enum variants",
+            ));
+        }
+        let inner = option_inner(&field.ty).unwrap_or(&field.ty);
+        let optional = option_inner(&field.ty).is_some();
+        let flag = is_type(inner, "bool") && !optional;
+        if options.subcommand {
+            if has_subcommand {
+                return Err(syn::Error::new_spanned(
+                    field,
+                    "only one subcommand field is supported",
+                ));
+            }
+            if options.short.is_some()
+                || options.long.is_some()
+                || options.default_value.is_some()
+                || options.help.is_some()
+                || options.value_name.is_some()
+            {
+                return Err(syn::Error::new_spanned(
+                    field,
+                    "arg attributes are not supported on subcommands",
+                ));
+            }
+            has_subcommand = true;
+        } else {
+            if has_subcommand {
+                return Err(syn::Error::new_spanned(
+                    field,
+                    "subcommand field must be last",
+                ));
+            }
+            if !flag && !is_str_ref(inner) && !is_type(inner, "String") {
+                return Err(syn::Error::new_spanned(
+                    field,
+                    "supported field types are bool, &str, String and Option of a string type",
+                ));
+            }
+            if flag && options.default_value.is_some() {
+                return Err(syn::Error::new_spanned(
+                    field,
+                    "default_value is not supported on flags",
+                ));
+            }
+        }
+        result.push(FieldInfo {
+            ident,
+            local: format_ident!("__const_args_field_{i}"),
+            inner,
+            optional,
+            flag,
+            options,
+        });
+    }
+    Ok(result)
+}
+
+fn body(
+    fields: &Fields,
+    constructor: Tokens,
+    borrowed: bool,
+    skip_command: bool,
+) -> syn::Result<(Tokens, Vec<Tokens>)> {
+    let fields = fields_info(fields)?;
+    let mut declarations = Vec::new();
+    let mut specs = Vec::new();
+    let mut arms = Vec::new();
+    let mut assignments = Vec::new();
+    let mut sub_parse = None;
+    let mut seen_names = std::collections::HashSet::new();
+    let mut seen_shorts = std::collections::HashSet::new();
+    let mut seen_longs = std::collections::HashSet::new();
+    let mut optional_positional = false;
+
+    for f in &fields {
+        let FieldInfo {
+            ident,
+            local,
+            inner,
+            optional,
+            flag,
+            options: opts,
+            ..
+        } = f;
+        if opts.subcommand {
+            if optional_positional {
+                return Err(syn::Error::new_spanned(
+                    ident,
+                    "an optional positional argument cannot precede a subcommand",
+                ));
+            }
+            let spec = if *optional {
+                quote!(::const_args::ArgSpec::sub_command().optional())
+            } else {
+                quote!(::const_args::ArgSpec::sub_command())
+            };
+            specs.push(spec);
+            declarations.push(quote!(let mut #local: ::core::option::Option<usize> = None;));
+            arms.push(quote!(::const_args::Arg::SubCommand(value) => {
+                match <#inner>::__const_args_identify(value) {
+                    Ok(index) => #local = Some(index),
+                    Err(err) => __const_args_error = Some(err),
+                }
+            }));
+            let method = if borrowed {
+                format_ident!("__const_args_parse_borrowed")
+            } else {
+                format_ident!("__const_args_parse_owned")
+            };
+            sub_parse = Some(quote!(let #local = match #local {
+                Some(index) => Some(<#inner>::#method(index, &mut __const_args_iter)?),
+                None => None,
+            };));
+            if *optional {
+                assignments.push(quote!(#ident: #local));
+            } else {
+                assignments
+                    .push(quote!(#ident: #local.ok_or(::const_args::ArgError::MissingArgument)?));
+            }
+            continue;
+        }
+        let name = ident.to_string();
+        if !seen_names.insert(name.clone()) {
+            return Err(syn::Error::new_spanned(ident, "duplicate field"));
+        }
+        if let Some(short) = &opts.short {
+            if short.is_empty()
+                || short.starts_with('-')
+                || short.chars().any(char::is_whitespace)
+                || !seen_shorts.insert(short.clone())
+            {
+                return Err(syn::Error::new_spanned(
+                    ident,
+                    "invalid or duplicate short option",
+                ));
+            }
+        }
+        let is_option = *flag || opts.short.is_some() || opts.long.is_some();
+        let long = opts.long.clone().unwrap_or_else(|| {
+            if *flag && opts.short.is_none() {
+                kebab(&name)
+            } else {
+                String::new()
+            }
+        });
+        if opts.long.is_some() && (long.is_empty() || long == "_") {
+            return Err(syn::Error::new_spanned(ident, "invalid long option"));
+        }
+        if !long.is_empty()
+            && (long.starts_with('-')
+                || long.contains('=')
+                || long.chars().any(char::is_whitespace)
+                || !seen_longs.insert(long.clone()))
+        {
+            return Err(syn::Error::new_spanned(
+                ident,
+                "invalid or duplicate long option",
+            ));
+        }
+        if !is_option {
+            if optional_positional && !*optional && opts.default_value.is_none() {
+                return Err(syn::Error::new_spanned(
+                    ident,
+                    "required positional argument cannot follow an optional positional argument",
+                ));
+            }
+            optional_positional |= *optional || opts.default_value.is_some();
+        }
+        let mut spec = if *flag {
+            quote!(::const_args::ArgSpec::opt_flag(#name))
+        } else if is_option {
+            quote!(::const_args::ArgSpec::opt_value(#name))
+        } else {
+            quote!(::const_args::ArgSpec::positional(#name))
+        };
+        if is_option {
+            spec = quote!(#spec.long(#long));
+            if let Some(short) = &opts.short {
+                spec = quote!(#spec.short(#short));
+            }
+        }
+        if !is_option && (*optional || opts.default_value.is_some()) {
+            spec = quote!(#spec.optional());
+        }
+        if let Some(help) = &opts.help {
+            spec = quote!(#spec.help(#help));
+        }
+        if let Some(value_name) = &opts.value_name {
+            spec = quote!(#spec.value_name(#value_name));
+        }
+        specs.push(spec);
+        if *flag {
+            declarations.push(quote!(let mut #local = false;));
+            arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
+                if #local { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
+                #local = true;
+            }));
+            assignments.push(quote!(#ident: #local));
+        } else {
+            declarations.push(quote!(let mut #local: ::core::option::Option<#inner> = None;));
+            let pattern = if is_option {
+                quote!(::const_args::Arg::OptValue(#name, value))
+            } else {
+                quote!(::const_args::Arg::Positional(#name, value))
+            };
+            arms.push(quote!(#pattern => {
+                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
+                #local = Some(::core::convert::From::from(value));
+            }));
+            let default = opts
+                .default_value
+                .as_ref()
+                .map(|value| quote!(::core::convert::From::from(#value)));
+            if *optional {
+                if let Some(default) = default {
+                    assignments.push(quote!(#ident: #local.or_else(|| Some(#default))));
+                } else {
+                    assignments.push(quote!(#ident: #local));
+                }
+            } else if let Some(default) = default {
+                assignments.push(quote!(#ident: #local.unwrap_or_else(|| #default)));
+            } else {
+                assignments
+                    .push(quote!(#ident: #local.ok_or(::const_args::ArgError::MissingArgument)?));
+            }
+        }
+    }
+    let config = if skip_command {
+        quote!(::const_args::ArgConfig::new().skip_command())
+    } else {
+        quote!(::const_args::ArgConfig::new())
+    };
+    let parse = if borrowed {
+        format_ident!("parse")
+    } else {
+        format_ident!("parse_each")
+    };
+    let build = quote!(#constructor { #(#assignments),* });
+    let tokens = quote! {
+        #(#declarations)*
+        let mut __const_args_error = None;
+        const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+        let __const_args_parser = ::const_args::ArgParser::new(__CONST_ARGS_SPECS, #config);
+        __const_args_parser.#parse(&mut __const_args_iter, |arg| {
+            match arg {
+                #(#arms,)*
+                _ => {}
+            }
+        })?;
+        if let Some(err) = __const_args_error { return Err(err); }
+        #sub_parse
+        Ok(#build)
+    };
+    Ok((tokens, specs))
+}
+
+fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
+    for attr in &input.attrs {
+        if attr.path().is_ident("arg") || attr.path().is_ident("command") {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "attributes on the parser type are not supported",
+            ));
+        }
+    }
+    let Data::Struct(data) = &input.data else {
+        return Err(syn::Error::new_spanned(
+            input,
+            "Parser can only be derived for a struct",
+        ));
+    };
+    if !matches!(data.fields, Fields::Named(_)) {
+        return Err(syn::Error::new_spanned(
+            &data.fields,
+            "Parser requires named fields",
+        ));
+    }
+    let (lt, has_lifetime) = lifetime(input)?;
+    validate_lifetimes(&data.fields, &lt, has_lifetime)?;
+    let method_lt = if has_lifetime { quote!() } else { quote!(#lt,) };
+    let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, false)?;
+    let owned_method = if !has_lifetime
+        && fields_info(&data.fields)?
+            .iter()
+            .all(|f| f.options.subcommand || !is_str_ref(f.inner))
+    {
+        let (owned_body, _) = body(&data.fields, quote!(Self), false, false)?;
+        quote! {
+            pub fn try_parse_owned_from<__ConstArgsIter, __ConstArgsItem>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
+            where
+                __ConstArgsIter: ::core::iter::IntoIterator<Item = __ConstArgsItem>,
+                __ConstArgsItem: ::core::convert::AsRef<str>,
+            {
+                let mut __const_args_iter = args.into_iter();
+                #owned_body
+            }
+        }
+    } else {
+        quote!()
+    };
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        impl #impl_generics #ident #ty_generics #where_clause {
+            pub fn command() -> ::const_args::ArgParser {
+                const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+                ::const_args::ArgParser::new(SPECS, ::const_args::ArgConfig::new())
+            }
+
+            pub fn try_parse_from<#method_lt __ConstArgsIter>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
+            where
+                __ConstArgsIter: ::core::iter::IntoIterator<Item = &#lt str>,
+            {
+                let mut __const_args_iter = args.into_iter();
+                #borrowed_body
+            }
+
+            #owned_method
+        }
+    })
+}
+
+fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
+    for attr in &input.attrs {
+        if attr.path().is_ident("arg") || attr.path().is_ident("command") {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "attributes on the subcommand enum are not supported",
+            ));
+        }
+    }
+    let Data::Enum(data) = &input.data else {
+        return Err(syn::Error::new_spanned(
+            input,
+            "Subcommand can only be derived for an enum",
+        ));
+    };
+    let (lt, has_lifetime) = lifetime(input)?;
+    let method_lt = if has_lifetime { quote!() } else { quote!(#lt,) };
+    let mut names = std::collections::HashSet::new();
+    let mut identify = Vec::new();
+    let mut borrowed = Vec::new();
+    let mut owned = Vec::new();
+    let mut commands = Vec::new();
+    let mut can_own = !has_lifetime;
+    for (index, variant) in data.variants.iter().enumerate() {
+        validate_lifetimes(&variant.fields, &lt, has_lifetime)?;
+        let opts = options(&variant.attrs, &variant.ident.to_string())?;
+        if opts.short.is_some()
+            || opts.long.is_some()
+            || opts.help.is_some()
+            || opts.value_name.is_some()
+            || opts.default_value.is_some()
+            || opts.subcommand
+        {
+            return Err(syn::Error::new_spanned(
+                variant,
+                "unsupported attributes on subcommand variant",
+            ));
+        }
+        let name = opts
+            .name
+            .unwrap_or_else(|| kebab(&variant.ident.to_string()));
+        if name.is_empty() || !names.insert(name.clone()) {
+            return Err(syn::Error::new_spanned(
+                variant,
+                "empty or duplicate subcommand name",
+            ));
+        }
+        let variant_ident = &variant.ident;
+        identify.push(quote!(#name => Ok(#index)));
+        let constructor = quote!(Self::#variant_ident);
+        let (parse, specs) = body(&variant.fields, constructor.clone(), true, true)?;
+        commands.push(quote!(#name => {
+            const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+            Ok(::const_args::ArgParser::new(SPECS, ::const_args::ArgConfig::new().skip_command()))
+        }));
+        borrowed.push(quote!(#index => { #parse }));
+        let fields = fields_info(&variant.fields)?;
+        if fields
+            .iter()
+            .any(|f| !f.options.subcommand && is_str_ref(f.inner))
+        {
+            can_own = false;
+        }
+        let (parse, _) = body(&variant.fields, constructor, false, true)?;
+        owned.push(quote!(#index => { #parse }));
+    }
+    let owned_method = if can_own {
+        quote! {
+            #[doc(hidden)]
+            pub fn __const_args_parse_owned<__ConstArgsIter, __ConstArgsItem>(index: usize, iter: &mut __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
+            where
+                __ConstArgsIter: ::core::iter::Iterator<Item = __ConstArgsItem>,
+                __ConstArgsItem: ::core::convert::AsRef<str>,
+            {
+                let mut __const_args_iter = iter;
+                match index {
+                    #(#owned,)*
+                    _ => Err(::const_args::ArgError::UnknownSubcommand),
+                }
+            }
+        }
+    } else {
+        quote!()
+    };
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        impl #impl_generics #ident #ty_generics #where_clause {
+            pub fn command_for(name: &str) -> Result<::const_args::ArgParser, ::const_args::ArgError> {
+                match name {
+                    #(#commands,)*
+                    _ => Err(::const_args::ArgError::UnknownSubcommand),
+                }
+            }
+
+            #[doc(hidden)]
+            pub fn __const_args_identify(name: &str) -> Result<usize, ::const_args::ArgError> {
+                match name {
+                    #(#identify,)*
+                    _ => Err(::const_args::ArgError::UnknownSubcommand),
+                }
+            }
+
+            #[doc(hidden)]
+            pub fn __const_args_parse_borrowed<#method_lt __ConstArgsIter>(index: usize, iter: &mut __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
+            where
+                __ConstArgsIter: ::core::iter::Iterator<Item = &#lt str>,
+            {
+                let mut __const_args_iter = iter;
+                match index {
+                    #(#borrowed,)*
+                    _ => Err(::const_args::ArgError::UnknownSubcommand),
+                }
+            }
+
+            #owned_method
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_ambiguous_and_unsupported_fields() {
+        for source in [
+            "struct Args<'a> { optional: Option<&'a str>, required: &'a str }",
+            "struct Args<'a> { optional: Option<&'a str>, #[command(subcommand)] command: Command }",
+            "struct Args { value: u32 }",
+            "struct Args { value: &'static str }",
+            "struct Args { #[arg(action = \"append\")] value: String }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn converts_variant_names_to_kebab_case() {
+        assert_eq!(kebab("HTTPServer"), "http-server");
+        assert_eq!(kebab("RemoveItem"), "remove-item");
+        assert_eq!(kebab("r#type"), "type");
+    }
+}
