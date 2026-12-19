@@ -89,12 +89,13 @@ fn doc_comment(attrs: &[Attribute]) -> Option<(String, Option<String>)> {
     let first = lines.iter().position(|line| !line.is_empty())?;
     let last = lines.iter().rposition(|line| !line.is_empty())?;
     let lines = &lines[first..=last];
-    if lines.get(1).is_some_and(|line| line.is_empty()) {
-        Some((lines[0].clone(), Some(lines[2..].join("\n"))))
+    let long_help = lines.join("\n");
+    let help = if lines.get(1).is_some_and(|line| line.is_empty()) {
+        lines[0].clone()
     } else {
-        let help = lines.join("\n");
-        Some((help.clone(), Some(help)))
-    }
+        long_help.clone()
+    };
+    Some((help, Some(long_help)))
 }
 
 fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
@@ -759,7 +760,7 @@ mod tests {
             doc_comment(&attrs),
             Some((
                 String::from("First line."),
-                Some(String::from("Long help.\nMore detail."))
+                Some(String::from("First line.\n\nLong help.\nMore detail."))
             ))
         );
     }

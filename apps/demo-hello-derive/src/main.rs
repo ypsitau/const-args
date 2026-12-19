@@ -5,6 +5,7 @@ use std::env;
 #[allow(dead_code)]
 struct Args<'a> {
     /// Show help for the main command
+    ///
     /// second line of help text
     /// third line of help text
     #[arg(short = 'h', long)]

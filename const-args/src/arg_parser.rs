@@ -403,6 +403,14 @@ impl ArgParser {
                 writer.write(arg_spec.long.as_bytes()).await?;
                 max_long_len - arg_spec.long.len()
             };
+            if !arg_spec.help.is_empty() {
+                for _ in 0..padding_len + 2 {
+                    writer.write(b" ").await?;
+                }
+                writer.write(arg_spec.help.as_bytes()).await?;
+            }
+            writer.write(b"\n").await?;
+            #[cfg(false)]
             if !arg_spec.long_help.is_empty() {
                 let mut lines = arg_spec.long_help.lines();
                 if let Some(line) = lines.next() {
