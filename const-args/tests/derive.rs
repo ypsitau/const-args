@@ -245,14 +245,9 @@ fn field_doc_comments_supply_help_text() {
     let output = core::str::from_utf8(&output).unwrap();
 
     assert!(output.contains("Enables detailed output."));
-    assert!(output.contains("Explicit help takes precedence."));
+    assert!(output.contains("This additional detail is not included in help."));
+    assert!(output.contains("Further details follow."));
     assert!(output.contains("Explicit long help."));
-    assert!(
-        output.contains(
-            "    Enables detailed output.\n    This additional detail is not included in help.\n    Further details follow."
-        )
-    );
-    assert!(output.contains("Select the output file."));
     assert!(output.contains("Uses an existing path."));
 }
 

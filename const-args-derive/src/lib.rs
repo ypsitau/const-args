@@ -77,15 +77,24 @@ fn doc_comment(attrs: &[Attribute]) -> Option<(String, Option<String>)> {
             Some(line.value())
         })
         .flat_map(|line| {
-            line.lines()
-                .map(|line| line.trim().to_owned())
-                .collect::<Vec<_>>()
+            if line.is_empty() {
+                vec![String::new()]
+            } else {
+                line.lines()
+                    .map(|line| line.trim().to_owned())
+                    .collect::<Vec<_>>()
+            }
         })
         .collect();
     let first = lines.iter().position(|line| !line.is_empty())?;
     let last = lines.iter().rposition(|line| !line.is_empty())?;
-    let long_help = (last > first).then(|| lines[first..=last].join("\n"));
-    Some((lines[first].clone(), long_help))
+    let lines = &lines[first..=last];
+    if lines.get(1).is_some_and(|line| line.is_empty()) {
+        Some((lines[0].clone(), Some(lines[2..].join("\n"))))
+    } else {
+        let help = lines.join("\n");
+        Some((help.clone(), Some(help)))
+    }
 }
 
 fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
@@ -735,5 +744,34 @@ mod tests {
         assert_eq!(kebab("HTTPServer"), "http-server");
         assert_eq!(kebab("RemoveItem"), "remove-item");
         assert_eq!(kebab("r#type"), "type");
+    }
+
+    #[test]
+    fn doc_comment_uses_blank_second_line_as_separator() {
+        let attrs: Vec<Attribute> = vec![
+            syn::parse_quote!(#[doc = "First line."]),
+            syn::parse_quote!(#[doc = ""]),
+            syn::parse_quote!(#[doc = "Long help."]),
+            syn::parse_quote!(#[doc = "More detail."]),
+        ];
+
+        assert_eq!(
+            doc_comment(&attrs),
+            Some((
+                String::from("First line."),
+                Some(String::from("Long help.\nMore detail."))
+            ))
+        );
+    }
+
+    #[test]
+    fn doc_comment_without_blank_second_line_uses_all_lines_for_both() {
+        let attrs: Vec<Attribute> = vec![
+            syn::parse_quote!(#[doc = "First line."]),
+            syn::parse_quote!(#[doc = "Second line."]),
+        ];
+        let help = String::from("First line.\nSecond line.");
+
+        assert_eq!(doc_comment(&attrs), Some((help.clone(), Some(help))));
     }
 }
