@@ -1,0 +1,467 @@
+use core::future::Future;
+
+//-----------------------------------------------------------------------------
+// ArgType
+//-----------------------------------------------------------------------------
+#[derive(PartialEq, Eq, Debug)]
+pub enum ArgType {
+    OptFlag,
+    OptValue,
+    Positional,
+}
+
+//-----------------------------------------------------------------------------
+// ArgOccurrence
+//-----------------------------------------------------------------------------
+#[derive(Debug)]
+pub enum ArgOccurrence {
+    One,
+    OneOrMore,
+    ZeroOrOne,
+    ZeroOrMore,
+}
+
+//-----------------------------------------------------------------------------
+// ArgSpec
+//-----------------------------------------------------------------------------
+#[derive(Debug)]
+pub struct ArgSpec {
+    pub name: &'static str,
+    pub arg_type: ArgType,
+    pub arg_occurrence: ArgOccurrence,
+    pub long: &'static str,
+    pub short: Option<char>,
+    pub help: &'static str,
+    pub long_help: &'static str,
+    pub value_name: &'static str,
+    pub break_parsing: bool,
+    pub as_sub_command: bool,
+}
+
+impl ArgSpec {
+    pub const fn opt_flag(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::OptFlag,
+            arg_occurrence: ArgOccurrence::ZeroOrOne,
+            long: name,
+            short: None,
+            help: "",
+            long_help: "",
+            value_name: "",
+            break_parsing: false,
+            as_sub_command: false,
+        }
+    }
+
+    pub const fn opt_value(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::OptValue,
+            arg_occurrence: ArgOccurrence::ZeroOrOne,
+            long: name,
+            short: None,
+            help: "",
+            long_help: "",
+            value_name: "VAL",
+            break_parsing: false,
+            as_sub_command: false,
+        }
+    }
+
+    pub const fn positional(name: &'static str) -> Self {
+        Self {
+            name,
+            arg_type: ArgType::Positional,
+            arg_occurrence: ArgOccurrence::One,
+            long: "",
+            short: None,
+            help: "",
+            long_help: "",
+            value_name: "",
+            break_parsing: false,
+            as_sub_command: false,
+        }
+    }
+
+    pub const fn sub_command() -> Self {
+        Self {
+            name: "",
+            arg_type: ArgType::Positional,
+            arg_occurrence: ArgOccurrence::One,
+            long: "",
+            short: None,
+            help: "",
+            long_help: "",
+            value_name: "",
+            break_parsing: false,
+            as_sub_command: true,
+        }
+    }
+
+    pub const fn one(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::One;
+        self
+    }
+
+    pub const fn zero_or_one(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrOne;
+        self
+    }
+
+    pub const fn optional(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrOne;
+        self
+    }
+
+    pub const fn zero_or_more(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::ZeroOrMore;
+        self
+    }
+
+    pub const fn one_or_more(mut self) -> Self {
+        self.arg_occurrence = ArgOccurrence::OneOrMore;
+        self
+    }
+
+    pub const fn help(mut self, help: &'static str) -> Self {
+        self.help = help;
+        self
+    }
+
+    pub const fn long_help(mut self, long_help: &'static str) -> Self {
+        self.long_help = long_help;
+        self
+    }
+
+    pub const fn break_parsing(mut self) -> Self {
+        self.break_parsing = true;
+        self
+    }
+
+    pub const fn long(mut self, long: &'static str) -> Self {
+        self.long = long;
+        self
+    }
+
+    pub const fn short(mut self, short: char) -> Self {
+        self.short = Some(short);
+        self
+    }
+
+    pub const fn value_name(mut self, value_name: &'static str) -> Self {
+        self.value_name = value_name;
+        self
+    }
+
+    pub const fn is_opt_flag(&self) -> bool { matches!(self.arg_type, ArgType::OptFlag) }
+
+    pub const fn is_opt_value(&self) -> bool { matches!(self.arg_type, ArgType::OptValue) }
+
+    pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
+
+    pub const fn is_sub_command(&self) -> bool { self.as_sub_command }
+
+    pub const fn is_required(&self) -> bool {
+        matches!(self.arg_occurrence, ArgOccurrence::One | ArgOccurrence::OneOrMore)
+    }
+
+    pub const fn is_option(&self) -> bool {
+        matches!(self.arg_type, ArgType::OptFlag | ArgType::OptValue)
+    }
+
+    pub const fn is_optional(&self) -> bool {
+        matches!(self.arg_occurrence, ArgOccurrence::ZeroOrOne | ArgOccurrence::ZeroOrMore)
+    }
+
+    pub const fn is_multiple(&self) -> bool {
+        matches!(self.arg_occurrence, ArgOccurrence::OneOrMore | ArgOccurrence::ZeroOrMore)
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgParserSpec
+//-----------------------------------------------------------------------------
+
+pub struct ArgParserSpec {
+    pub(crate) arg_specs: &'static [ArgSpec],
+    name: &'static str,
+    version: &'static str,
+    author: &'static str,
+    about: &'static str,
+    long_about: &'static str,
+}
+
+impl ArgParserSpec {
+    pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
+        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "" }
+    }
+
+    pub const fn name(mut self, name: &'static str) -> Self {
+        self.name = name;
+        self
+    }
+
+    pub const fn version(mut self, version: &'static str) -> Self {
+        self.version = version;
+        self
+    }
+
+    pub const fn author(mut self, author: &'static str) -> Self {
+        self.author = author;
+        self
+    }
+
+    pub const fn about(mut self, about: &'static str) -> Self {
+        self.about = about;
+        self
+    }
+
+    pub const fn long_about(mut self, long_about: &'static str) -> Self {
+        self.long_about = long_about;
+        self
+    }
+}
+
+impl ArgParserSpec {
+    pub async fn emit_help<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+        let has_options = self.arg_specs.iter().map(|arg_spec| arg_spec.is_option()).max().unwrap_or(false);
+        let has_positionals = self.arg_specs.iter().map(|arg_spec| arg_spec.is_positional()).max().unwrap_or(false);
+        if !self.name.is_empty() {
+            emitter.heading("Usage").await?;
+            emitter.begin_entry().await?;
+            emitter.command_name(self.name).await?;
+            if has_options {
+                emitter.text(" [OPTIONS]").await?;
+            }
+            for arg_spec in self.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
+                emitter.text(" ").await?;
+                emitter.text(arg_spec.name).await?;
+            }
+            emitter.end_entry().await?;
+        }
+        if has_positionals {
+            emitter.heading("Arguments").await?;
+            for arg_spec in self.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
+                emitter.begin_entry().await?;
+                emitter.arg_spec_positional(arg_spec, 0).await?;
+                emitter.end_entry().await?;
+            }
+        }
+        if has_options {
+            emitter.heading("Options").await?;
+            let max_long_len = self.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
+            for arg_spec in self.arg_specs.iter().filter(|arg_spec| arg_spec.is_option()) {
+                emitter.begin_entry().await?;
+                emitter.arg_spec_option(arg_spec, max_long_len).await?;
+                emitter.end_entry().await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn emit_help_blocking<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+        embassy_futures::block_on(self.emit_help(emitter))
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgHelpEmitter
+//-----------------------------------------------------------------------------
+pub trait ArgHelpEmitter {
+    type Error;
+
+    fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>>;
+
+    fn newline(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        async move { self.text("\n").await }
+    }
+
+    fn heading(&mut self, title: &str) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.text(title).await?;
+            self.text(":").await?;
+            self.newline().await
+        }
+    }
+
+    fn command_name(&mut self, name: &str) -> impl Future<Output = Result<(), Self::Error>> {
+        async move { self.text(name).await }
+    }
+
+    fn begin_entry(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        async move { self.text("  ").await }
+    }
+
+    fn arg_spec_positional(&mut self, arg_spec: &ArgSpec, _max_long_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.text(arg_spec.name).await?;
+            self.padding(2).await?;
+            if !arg_spec.help.is_empty() {
+                self.text(arg_spec.help).await?;
+            }
+            Ok(())
+        }
+    }
+
+    fn arg_spec_option(&mut self, arg_spec: &ArgSpec, max_long_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            if let Some(short) = arg_spec.short {
+                self.text("-").await?;
+                let mut buf = [0; 4];
+                self.text(short.encode_utf8(&mut buf)).await?;
+            } else {
+                self.text("   ").await?;
+            }
+            let padding_len = if arg_spec.long.is_empty() {
+                3 + max_long_len
+            } else {
+                if arg_spec.short.is_none() {
+                    self.text("  --").await?;
+                } else {
+                    self.text(", --").await?;
+                }
+                self.text(arg_spec.long).await?;
+                max_long_len - arg_spec.long.len()
+            };
+            if !arg_spec.help.is_empty() {
+                self.padding(padding_len + 2).await?;
+                self.text(arg_spec.help).await?;
+            }
+            Ok(())
+        }
+    }
+
+    fn value_name(&mut self, name: &str) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.text(" <").await?;
+            self.text(name).await?;
+            self.text(">").await
+        }
+    }
+
+    fn separator(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        async move { self.text("  ").await }
+    }
+
+    fn end_entry(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        async move { self.newline().await }
+    }
+
+    fn padding(&mut self, len: usize) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            for _ in 0..len {
+                self.text(" ").await?;
+            }
+            Ok(())
+        }
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgHelpEmitterIoAsync
+//-----------------------------------------------------------------------------
+pub struct ArgHelpEmitterIoAsync<W> {
+    writer: W,
+}
+
+impl<W> ArgHelpEmitterIoAsync<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer }
+    }
+}
+
+impl<W> ArgHelpEmitter for ArgHelpEmitterIoAsync<W>
+where
+    W: embedded_io_async::Write,
+{
+    type Error = W::Error;
+
+    async fn text(&mut self, text: &str) -> Result<(), Self::Error> {
+        self.writer.write_all(text.as_bytes()).await
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgHelpEmitterIoBlocking
+//-----------------------------------------------------------------------------
+pub struct ArgHelpEmitterIoBlocking<W> {
+    writer: W,
+}
+
+impl<W> ArgHelpEmitterIoBlocking<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer }
+    }
+}
+
+impl<W> ArgHelpEmitter for ArgHelpEmitterIoBlocking<W>
+where
+    W: embedded_io::Write,
+{
+    type Error = W::Error;
+
+    async fn text(&mut self, text: &str) -> Result<(), Self::Error> {
+        self.writer.write_all(text.as_bytes())
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ArgHelpEmitterIoStd
+//-----------------------------------------------------------------------------
+#[cfg(feature = "std")]
+pub struct ArgHelpEmitterIoStd<W> {
+    writer: W,
+}
+
+#[cfg(feature = "std")]
+impl<W> ArgHelpEmitterIoStd<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer }
+    }
+}
+
+#[cfg(feature = "std")]
+impl<W> ArgHelpEmitter for ArgHelpEmitterIoStd<W>
+where
+    W: std::io::Write,
+{
+    type Error = std::io::Error;
+
+    async fn text(&mut self, text: &str) -> Result<(), Self::Error> {
+        self.writer.write_all(text.as_bytes())
+    }
+}   
+
+//-----------------------------------------------------------------------------
+// tests
+//-----------------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+
+    use super::*;
+    use alloc::{rc::Rc, string::String};
+    use core::{cell::RefCell, convert::Infallible};
+
+    struct Emitter(Rc<RefCell<String>>);
+
+    impl ArgHelpEmitter for Emitter {
+        type Error = Infallible;
+
+        fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>> {
+            self.0.borrow_mut().push_str(text);
+            core::future::ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn default_emitter_methods_are_lazy_and_support_non_send_implementations() {
+        let output = Rc::new(RefCell::new(String::new()));
+        let mut emitter = Emitter(output.clone());
+        let future = emitter.heading("Usage");
+        assert!(output.borrow().is_empty());
+        embassy_futures::block_on(future).unwrap();
+        assert_eq!(&*output.borrow(), "Usage:\n");
+    }
+}
