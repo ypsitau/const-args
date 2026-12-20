@@ -521,7 +521,9 @@ fn body(
         #(#declarations)*
         let mut __const_args_error = None;
         const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-        let __const_args_parser = ::const_args::ArgParser::new(__CONST_ARGS_SPECS, #config);
+        const __CONST_ARGS_PARSER_SPEC: ::const_args::ArgParserSpec =
+            ::const_args::ArgParserSpec::new(__CONST_ARGS_SPECS);
+        let __const_args_parser = ::const_args::ArgParser::new(&__CONST_ARGS_PARSER_SPEC, #config);
         __const_args_parser.#parse(&mut __const_args_iter, |arg| {
             match arg {
                 #(#arms,)*
@@ -585,7 +587,8 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
         impl #impl_generics #ident #ty_generics #where_clause {
             pub fn command() -> ::const_args::ArgParser {
                 const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-                ::const_args::ArgParser::new(SPECS, ::const_args::ArgConfig::new())
+                const PARSER_SPEC: ::const_args::ArgParserSpec = ::const_args::ArgParserSpec::new(SPECS);
+                ::const_args::ArgParser::new(&PARSER_SPEC, ::const_args::ArgConfig::new())
             }
 
             pub fn try_parse_from<#method_lt __ConstArgsIter>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
@@ -655,7 +658,8 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         let (parse, specs) = body(&variant.fields, constructor.clone(), true, true)?;
         commands.push(quote!(#name => {
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-            Ok(::const_args::ArgParser::new(SPECS, ::const_args::ArgConfig::new().skip_command()))
+            const PARSER_SPEC: ::const_args::ArgParserSpec = ::const_args::ArgParserSpec::new(SPECS);
+            Ok(::const_args::ArgParser::new(&PARSER_SPEC, ::const_args::ArgConfig::new().skip_command()))
         }));
         borrowed.push(quote!(#index => { #parse }));
         let fields = fields_info(&variant.fields)?;
