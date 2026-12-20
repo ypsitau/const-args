@@ -364,13 +364,13 @@ impl ArgParser {
 struct ParseState<'p> {
     parser: &'p ArgParser,
     arg_spec_expected: Option<&'static ArgSpec>,
-    positional: usize,
+    i_arg_spec: usize,
     skip_finish: bool,
 }
 
 impl<'p> ParseState<'p> {
     fn new(parser: &'p ArgParser) -> Self {
-        Self { parser, arg_spec_expected: None, positional: usize::MAX, skip_finish: false }
+        Self { parser, arg_spec_expected: None, i_arg_spec: usize::MAX, skip_finish: false }
     }
 
     fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
@@ -422,7 +422,7 @@ impl<'p> ParseState<'p> {
                 self.skip_finish = arg_spec.break_parsing;
                 return Ok(arg_spec.break_parsing);
             }
-        } else if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
+        } else if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec) {
             let value = crate::unquote(arg);
             if arg_spec.as_sub_command {
                 handler(Arg::SubCommand(value));
@@ -442,7 +442,7 @@ impl<'p> ParseState<'p> {
         if self.arg_spec_expected.is_some() {
             return Err(ArgError::MissingOptValue);
         }
-        if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
+        if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec) {
             if arg_spec.is_required() { return Err(ArgError::MissingArgument); }
         }
         Ok(())
