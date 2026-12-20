@@ -224,7 +224,10 @@ impl ArgParserSpec {
 }
 
 impl ArgParserSpec {
-    pub async fn emit_help<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+    pub async fn emit_help<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
+    where
+        Emitter: ArgHelpEmitter,
+    {
         let has_options = self.arg_specs.iter().map(|arg_spec| arg_spec.is_option()).max().unwrap_or(false);
         let has_positionals = self.arg_specs.iter().map(|arg_spec| arg_spec.is_positional()).max().unwrap_or(false);
         if !self.long_about.is_empty() {
@@ -271,7 +274,10 @@ impl ArgParserSpec {
         Ok(())
     }
 
-    pub fn emit_help_blocking<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+    pub fn emit_help_blocking<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
+    where
+        Emitter: ArgHelpEmitter,
+    {
         embassy_futures::block_on(self.emit_help(emitter))
     }
 }
@@ -370,19 +376,19 @@ pub trait ArgHelpEmitter {
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterIoAsync
+// ArgHelpEmitterAsync
 //-----------------------------------------------------------------------------
-pub struct ArgHelpEmitterIoAsync<W> {
+pub struct ArgHelpEmitterAsync<W> {
     writer: W,
 }
 
-impl<W> ArgHelpEmitterIoAsync<W> {
+impl<W> ArgHelpEmitterAsync<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgHelpEmitter for ArgHelpEmitterIoAsync<W>
+impl<W> ArgHelpEmitter for ArgHelpEmitterAsync<W>
 where
     W: embedded_io_async::Write,
 {
@@ -394,19 +400,19 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterIoBlocking
+// ArgHelpEmitterBlocking
 //-----------------------------------------------------------------------------
-pub struct ArgHelpEmitterIoBlocking<W> {
+pub struct ArgHelpEmitterBlocking<W> {
     writer: W,
 }
 
-impl<W> ArgHelpEmitterIoBlocking<W> {
+impl<W> ArgHelpEmitterBlocking<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgHelpEmitter for ArgHelpEmitterIoBlocking<W>
+impl<W> ArgHelpEmitter for ArgHelpEmitterBlocking<W>
 where
     W: embedded_io::Write,
 {
@@ -418,22 +424,22 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterIoStd
+// ArgHelpEmitterStd
 //-----------------------------------------------------------------------------
 #[cfg(feature = "std")]
-pub struct ArgHelpEmitterIoStd<W> {
+pub struct ArgHelpEmitterStd<W> {
     writer: W,
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgHelpEmitterIoStd<W> {
+impl<W> ArgHelpEmitterStd<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgHelpEmitter for ArgHelpEmitterIoStd<W>
+impl<W> ArgHelpEmitter for ArgHelpEmitterStd<W>
 where
     W: std::io::Write,
 {

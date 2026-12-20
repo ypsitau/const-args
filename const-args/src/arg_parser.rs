@@ -1,6 +1,6 @@
 use crate::{
     ArgParserSpec, ArgSpec,
-    ArgHelpEmitter, ArgHelpEmitterIoAsync, ArgHelpEmitterIoBlocking, ArgHelpEmitterIoStd,
+    ArgHelpEmitter, ArgHelpEmitterAsync, ArgHelpEmitterBlocking, ArgHelpEmitterStd,
 };
 #[cfg(feature = "std")]
 extern crate alloc;
@@ -139,28 +139,28 @@ impl ArgParser {
         None
     }
 
-    pub async fn emit_help<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+    pub async fn emit_help_async<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
         self.arg_parser_spec.emit_help(emitter).await
     }
 
     pub fn emit_help_blocking<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
-        embassy_futures::block_on(self.emit_help(emitter))
+        embassy_futures::block_on(self.emit_help_async(emitter))
     }
 
-    pub async fn print_help<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgHelpEmitterIoAsync::new(writer);
-        self.emit_help(&mut emitter).await
+    pub async fn print_help_async<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
+        let mut emitter = ArgHelpEmitterAsync::new(writer);
+        self.emit_help_async(&mut emitter).await
     }
 
     pub fn print_help_blocking<W: embedded_io::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgHelpEmitterIoBlocking::new(writer);
-        embassy_futures::block_on(self.emit_help(&mut emitter))
+        let mut emitter = ArgHelpEmitterBlocking::new(writer);
+        embassy_futures::block_on(self.emit_help_async(&mut emitter))
     }
 
     #[cfg(feature = "std")]
     pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
-        let mut emitter = ArgHelpEmitterIoStd::new(writer);
-        embassy_futures::block_on(self.emit_help(&mut emitter))
+        let mut emitter = ArgHelpEmitterStd::new(writer);
+        embassy_futures::block_on(self.emit_help_async(&mut emitter))
     }
 }
 
