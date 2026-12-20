@@ -215,6 +215,21 @@ impl ArgSpec {
     }
 }
 
+/*
+//-----------------------------------------------------------------------------
+// ArgParserSpec
+//-----------------------------------------------------------------------------
+pub struct ArgParserSpec {
+    arg_specs: &'static [ArgSpec],
+}
+
+impl ArgParserSpec {
+    pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
+        Self { arg_specs }
+    }
+}
+*/
+
 //-----------------------------------------------------------------------------
 // ArgConfig
 //-----------------------------------------------------------------------------
@@ -249,84 +264,6 @@ pub struct ArgParser {
     config: ArgConfig,
 }
 
-struct ParseState<'p> {
-    parser: &'p ArgParser,
-    expecting_value: Option<&'static ArgSpec>,
-    positional: usize,
-    skip_finish: bool,
-}
-
-impl ParseState<'_> {
-    fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
-        if let Some(spec) = self.expecting_value.take() {
-            if arg.starts_with('-') {
-                return Err(ArgError::MissingOptValue);
-            }
-            handler(Arg::OptValue(spec.name, crate::unquote(arg)));
-            self.skip_finish = spec.break_parsing;
-            return Ok(spec.break_parsing);
-        }
-
-        if let Some(long) = arg.strip_prefix("--") {
-            let (name, value) = match long.split_once('=') {
-                Some((name, value)) => (name, Some(value)),
-                None => (long, None),
-            };
-            let spec = self.parser.arg_specs.iter().find(|spec| {
-                !spec.long.is_empty() &&
-                    if spec.long == "_" { spec.name == name } else { spec.long == name }
-            }).ok_or(ArgError::UnknownOption)?;
-            if spec.is_opt_value() {
-                if let Some(value) = value {
-                    handler(Arg::OptValue(spec.name, crate::unquote(value)));
-                    self.skip_finish = spec.break_parsing;
-                    return Ok(spec.break_parsing);
-                }
-                self.expecting_value = Some(spec);
-            } else if value.is_none() {
-                handler(Arg::OptFlag(spec.name));
-                self.skip_finish = spec.break_parsing;
-                return Ok(spec.break_parsing);
-            } else {
-                return Err(ArgError::UnexpectedOptValue);
-            }
-        } else if let Some(short) = arg.strip_prefix('-') {
-            let spec = self.parser.arg_specs.iter().find(|spec| !spec.short.is_empty() && spec.short == short)
-                .ok_or(ArgError::UnknownOption)?;
-            if spec.is_opt_value() {
-                self.expecting_value = Some(spec);
-            } else {
-                handler(Arg::OptFlag(spec.name));
-                self.skip_finish = spec.break_parsing;
-                return Ok(spec.break_parsing);
-            }
-        } else if let Some(spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
-            let value = crate::unquote(arg);
-            if spec.as_sub_command {
-                handler(Arg::SubCommand(value));
-                return Ok(true);
-            }
-            handler(Arg::Positional(spec.name, value));
-            self.skip_finish = spec.break_parsing;
-            return Ok(spec.break_parsing);
-        } else {
-            return Err(ArgError::UnexpectedOptValue);
-        }
-        Ok(false)
-    }
-
-    fn finish(&mut self) -> Result<(), ArgError> {
-        if self.skip_finish { return Ok(()); }
-        if self.expecting_value.is_some() {
-            return Err(ArgError::MissingOptValue);
-        }
-        if let Some(spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
-            if spec.is_required() { return Err(ArgError::MissingArgument); }
-        }
-        Ok(())
-    }
-}
-
 impl ArgParser {
     pub fn new(arg_specs: &'static [ArgSpec], config: ArgConfig) -> Self {
         Self { arg_specs, config }
@@ -334,7 +271,9 @@ impl ArgParser {
 
     pub fn parse<'a>(&self, args: impl IntoIterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
     -> Result<(), ArgError> {
-        let mut state = ParseState { parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false };
+        let mut state = ParseState {
+            parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false
+        };
         let mut args = args.into_iter();
         if !self.config.skip_command {
             if let Some(name) = args.next() {
@@ -353,7 +292,9 @@ impl ArgParser {
         I: IntoIterator<Item = T>,
         T: AsRef<str>,
     {
-        let mut state = ParseState { parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false };
+        let mut state = ParseState {
+            parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false
+        };
         let mut args = args.into_iter();
         if !self.config.skip_command {
             if let Some(name) = args.next() {
@@ -447,6 +388,87 @@ impl ArgParser {
     #[cfg(feature = "std")]
     pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
         self.print_help_blocking(&mut FromStd::new(writer))
+    }
+}
+
+//-----------------------------------------------------------------------------
+// ParseState
+//-----------------------------------------------------------------------------
+struct ParseState<'p> {
+    parser: &'p ArgParser,
+    expecting_value: Option<&'static ArgSpec>,
+    positional: usize,
+    skip_finish: bool,
+}
+
+impl ParseState<'_> {
+    fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
+        if let Some(spec) = self.expecting_value.take() {
+            if arg.starts_with('-') {
+                return Err(ArgError::MissingOptValue);
+            }
+            handler(Arg::OptValue(spec.name, crate::unquote(arg)));
+            self.skip_finish = spec.break_parsing;
+            return Ok(spec.break_parsing);
+        }
+
+        if let Some(long) = arg.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            let spec = self.parser.arg_specs.iter().find(|spec| {
+                !spec.long.is_empty() &&
+                    if spec.long == "_" { spec.name == name } else { spec.long == name }
+            }).ok_or(ArgError::UnknownOption)?;
+            if spec.is_opt_value() {
+                if let Some(value) = value {
+                    handler(Arg::OptValue(spec.name, crate::unquote(value)));
+                    self.skip_finish = spec.break_parsing;
+                    return Ok(spec.break_parsing);
+                }
+                self.expecting_value = Some(spec);
+            } else if value.is_none() {
+                handler(Arg::OptFlag(spec.name));
+                self.skip_finish = spec.break_parsing;
+                return Ok(spec.break_parsing);
+            } else {
+                return Err(ArgError::UnexpectedOptValue);
+            }
+        } else if let Some(short) = arg.strip_prefix('-') {
+            let spec = self.parser.arg_specs.iter().find(|spec| !spec.short.is_empty() && spec.short == short)
+                .ok_or(ArgError::UnknownOption)?;
+            if spec.is_opt_value() {
+                self.expecting_value = Some(spec);
+            } else {
+                handler(Arg::OptFlag(spec.name));
+                self.skip_finish = spec.break_parsing;
+                return Ok(spec.break_parsing);
+            }
+        } else if let Some(spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
+            let value = crate::unquote(arg);
+            if spec.as_sub_command {
+                handler(Arg::SubCommand(value));
+                return Ok(true);
+            }
+            handler(Arg::Positional(spec.name, value));
+            self.skip_finish = spec.break_parsing;
+            return Ok(spec.break_parsing);
+        } else {
+            return Err(ArgError::UnexpectedOptValue);
+        }
+        Ok(false)
+    }
+
+    fn finish(&mut self) -> Result<(), ArgError> {
+        if self.skip_finish { return Ok(()); }
+        if self.expecting_value.is_some() {
+            return Err(ArgError::MissingOptValue);
+        }
+        if let Some(spec) = self.parser.next_positional_arg_spec(&mut self.positional) {
+            if spec.is_required() { return Err(ArgError::MissingArgument); }
+        }
+        Ok(())
     }
 }
 
