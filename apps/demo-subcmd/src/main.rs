@@ -1,4 +1,4 @@
-use const_args::{Arg, ArgConfig, ArgParser, ArgSpec};
+use const_args::{Arg, ArgConfig, ArgParser, ArgParserSpec, ArgSpec};
 use std::env;
 
 fn main() {
@@ -51,7 +51,8 @@ fn main() {
                     ArgSpec::opt_value("value2").short("w").help("Value 2"),
                     ArgSpec::sub_command().optional().help("Subcommand name"),
                 ];
-                ArgParser::new(ARG_SPECS, Default::default())
+                const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+                ArgParser::new(&ARG_PARSER_SPEC, Default::default())
             };
             if let Err(err) = arg_parser.parse(&mut iter, |arg| {
                 match arg {
@@ -81,7 +82,8 @@ fn main() {
                             ArgSpec::opt_value("avalue1").short("v").help("Value 1"),
                             ArgSpec::opt_value("avalue2").short("w").help("Value 2"),
                         ];
-                        ArgParser::new(ARG_SPECS, ArgConfig::new().skip_command())
+                        const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+                        ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
                     };
                     struct Work<'a> {
                         help: bool,
@@ -129,7 +131,8 @@ fn main() {
                             ArgSpec::opt_value("rvalue1").short("v").help("Value 1"),
                             ArgSpec::opt_value("rvalue2").short("w").help("Value 2"),
                         ];
-                        ArgParser::new(ARG_SPECS, ArgConfig::new().skip_command())
+                        const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+                        ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
                     };
                     struct Work<'a> {
                         help: bool,
