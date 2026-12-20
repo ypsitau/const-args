@@ -35,7 +35,8 @@ fn main() {
                     ArgSpec::positional("arg1").optional().help("Argument 1"),
                     ArgSpec::positional("arg2").optional().help("Argument 2"),
                 ];
-                const ARG_PARSER_SPEC: const_args::ArgParserSpec = const_args::ArgParserSpec::new(ARG_SPECS);
+                const ARG_PARSER_SPEC: const_args::ArgParserSpec =
+                    const_args::ArgParserSpec::new(ARG_SPECS).name("demo-hello").version("0.1.0");
                 ArgParser::new(&ARG_PARSER_SPEC, Default::default())
             };
             if let Err(err) = arg_parser.parse(iter, |arg| {

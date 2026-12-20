@@ -1,7 +1,7 @@
-use crate::blocking_writer::BlockingWriter;
-use crate::{ArgParserSpec, ArgSpec};
-#[cfg(feature = "std")]
-use embedded_io_adapters::std::FromStd;
+use crate::{
+    ArgParserSpec, ArgSpec,
+    ArgHelpEmitter, ArgHelpEmitterIoAsync, ArgHelpEmitterIoBlocking, ArgHelpEmitterIoStd,
+};
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -139,47 +139,28 @@ impl ArgParser {
         None
     }
 
+    pub async fn emit_help<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+        self.arg_parser_spec.emit_help(emitter).await
+    }
+
+    pub fn emit_help_blocking<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+        embassy_futures::block_on(self.emit_help(emitter))
+    }
+
     pub async fn print_help<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let arg_specs = &self.arg_parser_spec.arg_specs;
-        let max_long_len = arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
-        for arg_spec in arg_specs.iter() {
-            if arg_spec.is_positional() { continue; }
-            if let Some(short) = arg_spec.short {
-                writer.write(b"-").await?;
-                let mut buf = [0; 4];
-                writer.write(short.encode_utf8(&mut buf).as_bytes()).await?;
-            } else {
-                writer.write(b"   ").await?;
-            }
-            let padding_len = if arg_spec.long.is_empty() {
-                4 + max_long_len
-            } else {
-                if arg_spec.short.is_none() {
-                    writer.write(b"  --").await?;
-                } else {
-                    writer.write(b", --").await?;
-                }
-                writer.write(arg_spec.long.as_bytes()).await?;
-                max_long_len - arg_spec.long.len()
-            };
-            if !arg_spec.help.is_empty() {
-                for _ in 0..padding_len + 2 {
-                    writer.write(b" ").await?;
-                }
-                writer.write(arg_spec.help.as_bytes()).await?;
-            }
-            writer.write(b"\n").await?;
-        }
-        Ok(())
+        let mut emitter = ArgHelpEmitterIoAsync::new(writer);
+        self.emit_help(&mut emitter).await
     }
 
     pub fn print_help_blocking<W: embedded_io::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        embassy_futures::block_on(self.print_help(&mut BlockingWriter::new(writer)))
+        let mut emitter = ArgHelpEmitterIoBlocking::new(writer);
+        embassy_futures::block_on(self.emit_help(&mut emitter))
     }
 
     #[cfg(feature = "std")]
     pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
-        self.print_help_blocking(&mut FromStd::new(writer))
+        let mut emitter = ArgHelpEmitterIoStd::new(writer);
+        embassy_futures::block_on(self.emit_help(&mut emitter))
     }
 }
 
