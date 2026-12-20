@@ -1,8 +1,9 @@
 use const_args::Parser;
 use std::env;
 
+/// Test program for const-args derive functionality
 #[derive(Debug, Parser)]
-#[command(version = "0.1.0", about = "A hello command")]
+#[command()]
 #[allow(dead_code)]
 struct Args<'a> {
     /// Show help for the main command

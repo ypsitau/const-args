@@ -108,6 +108,29 @@ struct UnicodeShort {
     flag: bool,
 }
 
+#[derive(Parser)]
+#[command(name = "", version = "")]
+struct EmptyCommandName {
+    flag: bool,
+}
+
+#[test]
+fn parser_help_uses_cargo_name_unless_explicitly_set() {
+    let mut output = alloc::vec::Vec::new();
+    UnicodeShort::command().print_help_std(&mut output).unwrap();
+    let help = core::str::from_utf8(&output).unwrap();
+    assert!(help.contains(alloc::format!("  {} [OPTIONS]", env!("CARGO_PKG_NAME")).as_str()));
+
+    output.clear();
+    Cli::command().print_help_std(&mut output).unwrap();
+    assert!(core::str::from_utf8(&output).unwrap().contains("  cli [OPTIONS]"));
+
+    output.clear();
+    EmptyCommandName::command().print_help_std(&mut output).unwrap();
+    assert!(!core::str::from_utf8(&output).unwrap().contains("Usage:"));
+    assert!(!EmptyCommandName::try_parse_from(["app"]).unwrap().flag);
+}
+
 #[test]
 fn derive_parses_unicode_short_option() {
     assert_eq!(

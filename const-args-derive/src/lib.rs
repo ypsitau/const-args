@@ -36,11 +36,11 @@ struct Options {
 
 #[derive(Default)]
 struct CommandOptions {
-    name: Option<LitStr>,
-    version: Option<LitStr>,
-    author: Option<LitStr>,
-    about: Option<LitStr>,
-    long_about: Option<LitStr>,
+    name: Option<Tokens>,
+    version: Option<Tokens>,
+    author: Option<Tokens>,
+    about: Option<Tokens>,
+    long_about: Option<Tokens>,
 }
 
 fn command_options(attrs: &[Attribute]) -> syn::Result<CommandOptions> {
@@ -70,9 +70,16 @@ fn command_options(attrs: &[Attribute]) -> syn::Result<CommandOptions> {
                 if value.is_some() {
                     return Err(meta.error(format!("duplicate {name}")));
                 }
-                *value = Some(meta.value()?.parse()?);
+                let literal: LitStr = meta.value()?.parse()?;
+                *value = Some(quote!(#literal));
                 Ok(())
             })?;
+        }
+    }
+    if let Some((about, long_about)) = doc_comment(attrs) {
+        opts.about.get_or_insert_with(|| quote!(#about));
+        if let Some(long_about) = long_about {
+            opts.long_about.get_or_insert_with(|| quote!(#long_about));
         }
     }
     Ok(opts)
@@ -599,7 +606,9 @@ fn body(
 }
 
 fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
-    let command_options = command_options(&input.attrs)?;
+    let mut command_options = command_options(&input.attrs)?;
+    command_options.name.get_or_insert_with(|| quote!(::core::env!("CARGO_PKG_NAME")));
+    command_options.version.get_or_insert_with(|| quote!(::core::env!("CARGO_PKG_VERSION")));
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(
             input,
@@ -814,6 +823,84 @@ mod tests {
         ] {
             assert_eq!(expanded.matches(&expected.to_string()).count(), 3);
         }
+    }
+
+    #[test]
+    fn parser_command_doc_comments_follow_field_help_rules() {
+        for (attributes, about, long_about) in [
+            (
+                "/// Summary.\n/// More detail.\n#[command()]",
+                "Summary.\nMore detail.",
+                "Summary.\nMore detail.",
+            ),
+            (
+                "/// Summary.\n///\n/// More detail.\n#[command()]",
+                "Summary.",
+                "Summary.\n\nMore detail.",
+            ),
+            (
+                "/// Summary.\n///\n/// More detail.\n#[command(about = \"Custom summary\")]",
+                "Custom summary",
+                "Summary.\n\nMore detail.",
+            ),
+            (
+                "#[command(long_about = \"Custom details\")]\n/// Summary.\n///\n/// More detail.",
+                "Summary.",
+                "Custom details",
+            ),
+            (
+                "/// Summary.\n#[command(about = \"\", long_about = \"Custom details\")]",
+                "",
+                "Custom details",
+            ),
+        ] {
+            let input: DeriveInput =
+                syn::parse_str(&format!("{attributes}\nstruct Args {{ value: String }}")).unwrap();
+            let expanded = expand_parser(&input).unwrap().to_string();
+            assert_eq!(expanded.matches(&quote!(.about(#about)).to_string()).count(), 3);
+            assert_eq!(expanded.matches(&quote!(.long_about(#long_about)).to_string()).count(), 3);
+        }
+
+        let input: DeriveInput = syn::parse_quote! {
+            #[doc = ""]
+            #[command()]
+            struct Args { value: String }
+        };
+        let expanded = expand_parser(&input).unwrap().to_string();
+        assert!(!expanded.contains(". about"));
+        assert!(!expanded.contains(". long_about"));
+    }
+
+    #[test]
+    fn parser_command_defaults_missing_name_and_version_to_cargo_metadata() {
+        let cargo_name = quote!(.name(::core::env!("CARGO_PKG_NAME"))).to_string();
+        let cargo_version = quote!(.version(::core::env!("CARGO_PKG_VERSION"))).to_string();
+        for (attr, expected_name, expected_version) in [
+            ("", cargo_name.clone(), cargo_version.clone()),
+            ("#[command()]", cargo_name.clone(), cargo_version.clone()),
+            ("#[command(name = \"custom\")]", quote!(.name("custom")).to_string(), cargo_version.clone()),
+            ("#[command(version = \"2\")]", cargo_name.clone(), quote!(.version("2")).to_string()),
+            ("#[command(name = \"\", version = \"\")]", quote!(.name("")).to_string(), quote!(.version("")).to_string()),
+        ] {
+            let input: DeriveInput = syn::parse_str(&format!("{attr} struct Args {{ value: String }}")).unwrap();
+            let expanded = expand_parser(&input).unwrap().to_string();
+            assert_eq!(expanded.matches(&expected_name).count(), 3, "{attr}");
+            assert_eq!(expanded.matches(&expected_version).count(), 3, "{attr}");
+            if expected_name != cargo_name {
+                assert!(!expanded.contains(&cargo_name), "{attr}");
+            }
+            if expected_version != cargo_version {
+                assert!(!expanded.contains(&cargo_version), "{attr}");
+            }
+        }
+    }
+
+    #[test]
+    fn subcommand_specs_do_not_inherit_cargo_metadata() {
+        let input: DeriveInput = syn::parse_quote!(enum Commands { Add { flag: bool } });
+        let expanded = expand_subcommand(&input).unwrap().to_string();
+        assert!(!expanded.contains("CARGO_PKG_NAME"));
+        assert!(!expanded.contains("CARGO_PKG_VERSION"));
     }
 
     #[test]

@@ -227,6 +227,17 @@ impl ArgParserSpec {
     pub async fn emit_help<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
         let has_options = self.arg_specs.iter().map(|arg_spec| arg_spec.is_option()).max().unwrap_or(false);
         let has_positionals = self.arg_specs.iter().map(|arg_spec| arg_spec.is_positional()).max().unwrap_or(false);
+        if !self.long_about.is_empty() {
+            emitter.text(self.long_about).await?;
+            if !self.long_about.ends_with('\n') {
+                emitter.text("\n").await?;
+            }
+        } else if !self.about.is_empty() {
+            emitter.text(self.about).await?;
+            if !self.about.ends_with('\n') {
+                emitter.text("\n").await?;
+            }
+        }
         if !self.name.is_empty() {
             emitter.heading("Usage").await?;
             emitter.begin_entry().await?;

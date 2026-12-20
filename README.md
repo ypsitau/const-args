@@ -58,10 +58,11 @@ required unless wrapped in `Option` or given a default. Field attributes support
 `short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
 `long_help = "..."`, `value_name = "..."`, and `default_value = "..."`.
 Short options use one character; the manual API sets them with `.short('x')`.
-Unsupported attributes and field types are rejected. The first non-empty line
-of a field's documentation comment is used as its help text when `help = "..."`
-is not specified. The full documentation comment from that line onward, joined
-with newlines, is used as long help when `long_help = "..."` is not specified.
+Unsupported attributes and field types are rejected. Field documentation
+comments supply `help` and `long_help` when the corresponding attributes are
+absent. For multiple lines, `help` uses the first non-empty line if the next
+line is blank; otherwise it uses the full comment. `long_help` uses the full
+comment, preserving line breaks and excluding leading and trailing blank lines.
 
 Mark one final field with `#[command(subcommand)]`; it must have a type deriving
 `Subcommand` or `Option` of that type. Enum variants can be unit variants or
@@ -74,8 +75,13 @@ process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
 
 On a `Parser` struct, `#[command(...)]` accepts string literals for `name`,
-`version`, `author`, `about`, and `long_about`. These values are stored in the
-generated `ArgParserSpec`; they are not currently printed by the parser.
+`version`, `author`, `about`, and `long_about`. If `name` or `version` is omitted,
+it defaults to the consuming Cargo package's name or version, respectively.
+Explicit values take precedence. These values are stored in the generated
+`ArgParserSpec`; the name is used in help output.
+The struct's documentation comment supplies `about` and `long_about` when the
+corresponding attributes are absent, using the same rules as field `help` and
+`long_help`. The descriptions are not currently printed by the parser.
 
 This is a subset of clap, not a compatibility implementation. Repeated
 arguments, type conversion beyond strings, tuple variants, multiple lifetimes
