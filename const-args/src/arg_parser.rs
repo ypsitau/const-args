@@ -215,7 +215,6 @@ impl ArgSpec {
     }
 }
 
-/*
 //-----------------------------------------------------------------------------
 // ArgParserSpec
 //-----------------------------------------------------------------------------
@@ -228,7 +227,6 @@ impl ArgParserSpec {
         Self { arg_specs }
     }
 }
-*/
 
 //-----------------------------------------------------------------------------
 // ArgConfig
@@ -260,20 +258,18 @@ impl Default for ArgConfig {
 // ArgParser
 //-----------------------------------------------------------------------------
 pub struct ArgParser {
-    arg_specs: &'static [ArgSpec],
+    arg_parser_spec: &'static ArgParserSpec,
     config: ArgConfig,
 }
 
 impl ArgParser {
-    pub fn new(arg_specs: &'static [ArgSpec], config: ArgConfig) -> Self {
-        Self { arg_specs, config }
+    pub fn new(arg_parser_spec: &'static ArgParserSpec, config: ArgConfig) -> Self {
+        Self { arg_parser_spec, config }
     }
 
     pub fn parse<'a>(&self, args: impl IntoIterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
     -> Result<(), ArgError> {
-        let mut state = ParseState {
-            parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false
-        };
+        let mut state = ParseState::new(self);
         let mut args = args.into_iter();
         if !self.config.skip_command {
             if let Some(name) = args.next() {
@@ -292,9 +288,7 @@ impl ArgParser {
         I: IntoIterator<Item = T>,
         T: AsRef<str>,
     {
-        let mut state = ParseState {
-            parser: self, expecting_value: None, positional: usize::MAX, skip_finish: false
-        };
+        let mut state = ParseState::new(self);
         let mut args = args.into_iter();
         if !self.config.skip_command {
             if let Some(name) = args.next() {
@@ -308,15 +302,16 @@ impl ArgParser {
     }
 
     fn next_positional_arg_spec(&self, i_arg_spec: &mut usize) -> Option<&ArgSpec> {
+        let arg_specs = &self.arg_parser_spec.arg_specs; 
         if *i_arg_spec == usize::MAX {
             *i_arg_spec = 0;
-        } else if *i_arg_spec < self.arg_specs.len() {
-            let arg_spec = &self.arg_specs[*i_arg_spec];
+        } else if *i_arg_spec < arg_specs.len() {
+            let arg_spec = &arg_specs[*i_arg_spec];
             if arg_spec.is_positional() && arg_spec.is_multiple() { return Some(arg_spec); }
             *i_arg_spec += 1;
         };
-        while *i_arg_spec < self.arg_specs.len() {
-            let arg_spec = &self.arg_specs[*i_arg_spec];
+        while *i_arg_spec < arg_specs.len() {
+            let arg_spec = &arg_specs[*i_arg_spec];
             if arg_spec.is_positional() { return Some(arg_spec); }
             *i_arg_spec += 1;
         }
@@ -324,8 +319,9 @@ impl ArgParser {
     }
 
     pub async fn print_help<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let max_long_len = self.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
-        for arg_spec in self.arg_specs.iter() {
+        let arg_specs = &self.arg_parser_spec.arg_specs;
+        let max_long_len = arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
+        for arg_spec in arg_specs.iter() {
             if arg_spec.is_positional() { continue; }
             if arg_spec.short.is_empty() {
                 writer.write(b"   ").await?;
@@ -351,32 +347,6 @@ impl ArgParser {
                 writer.write(arg_spec.help.as_bytes()).await?;
             }
             writer.write(b"\n").await?;
-            #[cfg(false)]
-            if !arg_spec.long_help.is_empty() {
-                let mut lines = arg_spec.long_help.lines();
-                if let Some(line) = lines.next() {
-                    for _ in 0..padding_len + 2 {
-                        writer.write(b" ").await?;
-                    }
-                    writer.write(line.as_bytes()).await?;
-                    writer.write(b"\n").await?;
-                }
-                for line in lines {
-                    for _ in 0..3 + 4 + max_long_len + 1 {
-                        writer.write(b" ").await?;
-                    }
-                    writer.write(line.as_bytes()).await?;
-                    writer.write(b"\n").await?;
-                }
-            } else {
-                if !arg_spec.help.is_empty() {
-                    for _ in 0..padding_len + 2 {
-                        writer.write(b" ").await?;
-                    }
-                    writer.write(arg_spec.help.as_bytes()).await?;
-                }
-                writer.write(b"\n").await?;
-            }
         }
         Ok(())
     }
@@ -401,8 +371,13 @@ struct ParseState<'p> {
     skip_finish: bool,
 }
 
-impl ParseState<'_> {
+impl<'p> ParseState<'p> {
+    fn new(parser: &'p ArgParser) -> Self {
+        Self { parser, expecting_value: None, positional: usize::MAX, skip_finish: false }
+    }
+
     fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
+        let arg_specs = &self.parser.arg_parser_spec.arg_specs;
         if let Some(spec) = self.expecting_value.take() {
             if arg.starts_with('-') {
                 return Err(ArgError::MissingOptValue);
@@ -417,7 +392,7 @@ impl ParseState<'_> {
                 Some((name, value)) => (name, Some(value)),
                 None => (long, None),
             };
-            let spec = self.parser.arg_specs.iter().find(|spec| {
+            let spec = arg_specs.iter().find(|spec| {
                 !spec.long.is_empty() &&
                     if spec.long == "_" { spec.name == name } else { spec.long == name }
             }).ok_or(ArgError::UnknownOption)?;
@@ -436,7 +411,7 @@ impl ParseState<'_> {
                 return Err(ArgError::UnexpectedOptValue);
             }
         } else if let Some(short) = arg.strip_prefix('-') {
-            let spec = self.parser.arg_specs.iter().find(|spec| !spec.short.is_empty() && spec.short == short)
+            let spec = arg_specs.iter().find(|spec| !spec.short.is_empty() && spec.short == short)
                 .ok_or(ArgError::UnknownOption)?;
             if spec.is_opt_value() {
                 self.expecting_value = Some(spec);
@@ -519,7 +494,8 @@ mod tests {
                 ArgSpec::opt_flag("arg1").help("Argument 1").short("a"),
                 ArgSpec::opt_flag("arg2").help("Argument 2").short("b"),
             ];
-            ArgParser::new(ARG_SPECS, Default::default())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
         assert_eq!(eval_parser_input(&arg_parser, "cmd -a"), "cmd=[cmd] arg1=true");
@@ -535,7 +511,8 @@ mod tests {
                 ArgSpec::opt_value("arg2").help("Argument 2").short("b"),
                 ArgSpec::opt_value("arg3").help("Argument 3").short("c"),
             ];
-            ArgParser::new(ARG_SPECS, Default::default())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
         assert_eq!(eval_parser_input(&arg_parser, r#"cmd -a value"#), "cmd=[cmd] arg1=[value]");
@@ -552,7 +529,8 @@ mod tests {
                 ArgSpec::positional("arg1").help("Argument 1"),
                 ArgSpec::positional("arg2").help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS, Default::default())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         assert_eq!(eval_parser_input(&arg_parser, "cmd"), "Error: MissingArgument");
         assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1"#), "Error: MissingArgument");
@@ -563,7 +541,8 @@ mod tests {
                 ArgSpec::positional("arg1").help("Argument 1"),
                 ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS, Default::default())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         assert_eq!(eval_parser_input(&arg_parser, "cmd"), "Error: MissingArgument");
         assert_eq!(eval_parser_input(&arg_parser, r#"cmd value-1"#), "cmd=[cmd] arg1=[value-1]");
@@ -575,7 +554,8 @@ mod tests {
                 ArgSpec::opt_value("opt").help("Optional value"),
                 ArgSpec::sub_command().help("Sub-command"),
             ];
-            ArgParser::new(ARG_SPECS, Default::default())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         let mut args = Args::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
         assert_eq!(eval_parser(&arg_parser, &mut args), "cmd=[cmd] flag=true opt=[value] sub_command=[add]");
@@ -586,7 +566,8 @@ mod tests {
                 ArgSpec::positional("sub-arg1").help("Argument 1"),
                 ArgSpec::positional("sub-arg2").help("Argument 2"),
             ];
-            ArgParser::new(ARG_SPECS, ArgConfig::new().skip_command())
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
         };
         assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] sub-arg1=[value1] sub-arg2=[value2]");
     }
@@ -595,7 +576,8 @@ mod tests {
     #[test]
     fn test_print_help_std() {
         const ARG_SPECS: &[ArgSpec] = &[ArgSpec::opt_flag("flag")];
-        let arg_parser = ArgParser::new(ARG_SPECS, Default::default());
+        const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+        let arg_parser = ArgParser::new(&ARG_PARSER_SPEC, Default::default());
         let mut output = std::vec::Vec::new();
 
         arg_parser.print_help_std(&mut output).unwrap();
