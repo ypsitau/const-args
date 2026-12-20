@@ -57,6 +57,7 @@ the field name unless a short or long name is specified. String fields are
 required unless wrapped in `Option` or given a default. Field attributes support
 `short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
 `long_help = "..."`, `value_name = "..."`, and `default_value = "..."`.
+Short options use one character; the manual API sets them with `.short('x')`.
 Unsupported attributes and field types are rejected. The first non-empty line
 of a field's documentation comment is used as its help text when `help = "..."`
 is not specified. The full documentation comment from that line onward, joined

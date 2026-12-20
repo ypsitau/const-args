@@ -44,11 +44,11 @@ fn main() {
             };
             let arg_parser = {
                 const ARG_SPECS: &[ArgSpec] = &[
-                    ArgSpec::opt_flag("help").short("h").help("Show help").break_parsing(),
-                    ArgSpec::opt_flag("flag1").short("f").help("Flag 1"),
-                    ArgSpec::opt_flag("flag2").short("g").help("Flag 2"),
-                    ArgSpec::opt_value("value1").short("v").help("Value 1"),
-                    ArgSpec::opt_value("value2").short("w").help("Value 2"),
+                    ArgSpec::opt_flag("help").short('h').help("Show help").break_parsing(),
+                    ArgSpec::opt_flag("flag1").short('f').help("Flag 1"),
+                    ArgSpec::opt_flag("flag2").short('g').help("Flag 2"),
+                    ArgSpec::opt_value("value1").short('v').help("Value 1"),
+                    ArgSpec::opt_value("value2").short('w').help("Value 2"),
                     ArgSpec::sub_command().optional().help("Subcommand name"),
                 ];
                 const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
@@ -76,11 +76,11 @@ fn main() {
                 "add" => {
                     let arg_parser = {
                         const ARG_SPECS: &[ArgSpec] = &[
-                            ArgSpec::opt_flag("help").short("h").help("Show help").break_parsing(),
-                            ArgSpec::opt_flag("aflag1").short("f").help("Flag 1"),
-                            ArgSpec::opt_flag("aflag2").short("g").help("Flag 2"),
-                            ArgSpec::opt_value("avalue1").short("v").help("Value 1"),
-                            ArgSpec::opt_value("avalue2").short("w").help("Value 2"),
+                            ArgSpec::opt_flag("help").short('h').help("Show help").break_parsing(),
+                            ArgSpec::opt_flag("aflag1").short('f').help("Flag 1"),
+                            ArgSpec::opt_flag("aflag2").short('g').help("Flag 2"),
+                            ArgSpec::opt_value("avalue1").short('v').help("Value 1"),
+                            ArgSpec::opt_value("avalue2").short('w').help("Value 2"),
                         ];
                         const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
                         ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
@@ -125,11 +125,11 @@ fn main() {
                 "remove" => {
                     let arg_parser = {
                         const ARG_SPECS: &[ArgSpec] = &[
-                            ArgSpec::opt_flag("help").short("h").help("Show help").break_parsing(),
-                            ArgSpec::opt_flag("rflag1").short("f").help("Flag 1"),
-                            ArgSpec::opt_flag("rflag2").short("g").help("Flag 2"),
-                            ArgSpec::opt_value("rvalue1").short("v").help("Value 1"),
-                            ArgSpec::opt_value("rvalue2").short("w").help("Value 2"),
+                            ArgSpec::opt_flag("help").short('h').help("Show help").break_parsing(),
+                            ArgSpec::opt_flag("rflag1").short('f').help("Flag 1"),
+                            ArgSpec::opt_flag("rflag2").short('g').help("Flag 2"),
+                            ArgSpec::opt_value("rvalue1").short('v').help("Value 1"),
+                            ArgSpec::opt_value("rvalue2").short('w').help("Value 2"),
                         ];
                         const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
                         ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())

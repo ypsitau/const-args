@@ -27,11 +27,11 @@ fn main() {
             };
             let arg_parser = {
                 const ARG_SPECS: &[ArgSpec] = &[
-                    ArgSpec::opt_flag("help").short("h").help("Show help").break_parsing(),
-                    ArgSpec::opt_flag("flag1").short("f").help("Flag 1"),
-                    ArgSpec::opt_flag("flag2").short("g").help("Flag 2"),
-                    ArgSpec::opt_value("value1").short("v").help("Value 1"),
-                    ArgSpec::opt_value("value2").short("w").help("Value 2"),
+                    ArgSpec::opt_flag("help").short('h').help("Show help").break_parsing(),
+                    ArgSpec::opt_flag("flag1").short('f').help("Flag 1"),
+                    ArgSpec::opt_flag("flag2").short('g').help("Flag 2"),
+                    ArgSpec::opt_value("value1").short('v').help("Value 1"),
+                    ArgSpec::opt_value("value2").short('w').help("Value 2"),
                     ArgSpec::positional("arg1").optional().help("Argument 1"),
                     ArgSpec::positional("arg2").optional().help("Argument 2"),
                 ];

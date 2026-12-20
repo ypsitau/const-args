@@ -24,7 +24,7 @@ pub fn derive_subcommand(input: TokenStream) -> TokenStream {
 
 #[derive(Default)]
 struct Options {
-    short: Option<String>,
+    short: Option<char>,
     long: Option<String>,
     help: Option<String>,
     long_help: Option<String>,
@@ -169,12 +169,11 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate short"));
                     }
                     let short = if meta.input.peek(syn::Token![=]) {
-                        meta.value()?.parse::<LitChar>()?.value().to_string()
+                        meta.value()?.parse::<LitChar>()?.value()
                     } else {
                         name.chars()
                             .next()
                             .ok_or_else(|| meta.error("empty field name"))?
-                            .to_string()
                     };
                     opts.short = Some(short);
                 } else if meta.path.is_ident("long") {
@@ -463,11 +462,10 @@ fn body(
         if !seen_names.insert(name.clone()) {
             return Err(syn::Error::new_spanned(ident, "duplicate field"));
         }
-        if let Some(short) = &opts.short {
-            if short.is_empty()
-                || short.starts_with('-')
-                || short.chars().any(char::is_whitespace)
-                || !seen_shorts.insert(short.clone())
+        if let Some(short) = opts.short {
+            if short == '-'
+                || short.is_whitespace()
+                || !seen_shorts.insert(short)
             {
                 return Err(syn::Error::new_spanned(
                     ident,
@@ -842,6 +840,9 @@ mod tests {
             "struct Args { value: u32 }",
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
+            "struct Args { #[arg(short = '-')] value: bool }",
+            "struct Args { #[arg(short = ' ')] value: bool }",
+            "struct Args { #[arg(short = 'a')] one: bool, #[arg(short = 'a')] two: bool }",
         ] {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");

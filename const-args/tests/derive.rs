@@ -102,6 +102,24 @@ enum OwnedOuter {
     },
 }
 
+#[derive(Debug, PartialEq, Parser)]
+struct UnicodeShort {
+    #[arg(short = '\u{1f980}')]
+    flag: bool,
+}
+
+#[test]
+fn derive_parses_unicode_short_option() {
+    assert_eq!(
+        UnicodeShort::try_parse_from(["app", "-\u{1f980}"]).unwrap(),
+        UnicodeShort { flag: true }
+    );
+    assert_eq!(
+        UnicodeShort::try_parse_from(["app", "-\u{1f980}x"]),
+        Err(ArgError::UnknownOption)
+    );
+}
+
 #[test]
 fn borrowed_subcommand_reuses_input() {
     let input = String::from("target");

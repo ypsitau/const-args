@@ -70,7 +70,7 @@ pub struct ArgSpec {
     pub arg_type: ArgType,
     pub arg_occurrence: ArgOccurrence,
     pub long: &'static str,
-    pub short: &'static str,
+    pub short: Option<char>,
     pub help: &'static str,
     pub long_help: &'static str,
     pub value_name: &'static str,
@@ -85,7 +85,7 @@ impl ArgSpec {
             arg_type: ArgType::OptFlag,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
             long: name,
-            short: "",
+            short: None,
             help: "",
             long_help: "",
             value_name: "",
@@ -100,7 +100,7 @@ impl ArgSpec {
             arg_type: ArgType::OptValue,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
             long: name,
-            short: "",
+            short: None,
             help: "",
             long_help: "",
             value_name: "VAL",
@@ -115,7 +115,7 @@ impl ArgSpec {
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
             long: "",
-            short: "",
+            short: None,
             help: "",
             long_help: "",
             value_name: "",
@@ -130,7 +130,7 @@ impl ArgSpec {
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
             long: "",
-            short: "",
+            short: None,
             help: "",
             long_help: "",
             value_name: "",
@@ -184,8 +184,8 @@ impl ArgSpec {
         self
     }
 
-    pub const fn short(mut self, short: &'static str) -> Self {
-        self.short = short;
+    pub const fn short(mut self, short: char) -> Self {
+        self.short = Some(short);
         self
     }
 
@@ -361,16 +361,17 @@ impl ArgParser {
         let max_long_len = arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
         for arg_spec in arg_specs.iter() {
             if arg_spec.is_positional() { continue; }
-            if arg_spec.short.is_empty() {
-                writer.write(b"   ").await?;
-            } else {
+            if let Some(short) = arg_spec.short {
                 writer.write(b"-").await?;
-                writer.write(arg_spec.short.as_bytes()).await?;
+                let mut buf = [0; 4];
+                writer.write(short.encode_utf8(&mut buf).as_bytes()).await?;
+            } else {
+                writer.write(b"   ").await?;
             }
             let padding_len = if arg_spec.long.is_empty() {
                 4 + max_long_len
             } else {
-                if arg_spec.short.is_empty() {
+                if arg_spec.short.is_none() {
                     writer.write(b"  --").await?;
                 } else {
                     writer.write(b", --").await?;
@@ -449,7 +450,12 @@ impl<'p> ParseState<'p> {
                 return Err(ArgError::UnexpectedOptValue);
             }
         } else if let Some(short) = arg.strip_prefix('-') {
-            let spec = arg_specs.iter().find(|spec| !spec.short.is_empty() && spec.short == short)
+            let mut chars = short.chars();
+            let short = match (chars.next(), chars.next()) {
+                (Some(short), None) => short,
+                _ => return Err(ArgError::UnknownOption),
+            };
+            let spec = arg_specs.iter().find(|spec| spec.short == Some(short))
                 .ok_or(ArgError::UnknownOption)?;
             if spec.is_opt_value() {
                 self.expecting_value = Some(spec);
@@ -529,8 +535,8 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::opt_flag("arg1").help("Argument 1").short("a"),
-                ArgSpec::opt_flag("arg2").help("Argument 2").short("b"),
+                ArgSpec::opt_flag("arg1").help("Argument 1").short('a'),
+                ArgSpec::opt_flag("arg2").help("Argument 2").short('b'),
             ];
             const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS)
                 .name("cmd").author("Author").version("1.0.0")
@@ -547,9 +553,9 @@ mod tests {
         //-----------------------------------------------------------------------------------------
         let arg_parser = {
             const ARG_SPECS: &[ArgSpec] = &[
-                ArgSpec::opt_value("arg1").help("Argument 1").short("a"),
-                ArgSpec::opt_value("arg2").help("Argument 2").short("b"),
-                ArgSpec::opt_value("arg3").help("Argument 3").short("c"),
+                ArgSpec::opt_value("arg1").help("Argument 1").short('a'),
+                ArgSpec::opt_value("arg2").help("Argument 2").short('b'),
+                ArgSpec::opt_value("arg3").help("Argument 3").short('c'),
             ];
             const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
             ArgParser::new(&ARG_PARSER_SPEC, Default::default())
@@ -612,6 +618,25 @@ mod tests {
         assert_eq!(eval_parser(&arg_parser, &mut args), "sub-flag=true sub-opt=[value] sub-arg1=[value1] sub-arg2=[value2]");
     }
 
+    #[test]
+    fn short_options_match_exactly_one_character() {
+        const ARG_SPECS: &[ArgSpec] = &[
+            ArgSpec::opt_flag("ascii").short('a'),
+            ArgSpec::opt_value("unicode").short('\u{1f980}'),
+            ArgSpec::opt_flag("no-short"),
+        ];
+        const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+        let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
+        let mut found = false;
+        parser.parse(["cmd", "-a", "-\u{1f980}", "value"], |arg| {
+            if matches!(arg, Arg::OptValue("unicode", "value")) { found = true; }
+        }).unwrap();
+        assert!(found);
+        for arg in ["-", "-ab", "-\u{1f980}a"] {
+            assert_eq!(parser.parse(["cmd", arg], |_| {}), Err(ArgError::UnknownOption));
+        }
+    }
+
     #[cfg(feature = "std")]
     #[test]
     fn test_print_help_std() {
@@ -623,5 +648,19 @@ mod tests {
         arg_parser.print_help_std(&mut output).unwrap();
 
         assert_eq!(output, b"     --flag\n");
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn print_help_displays_unicode_short_option() {
+        const ARG_SPECS: &[ArgSpec] = &[
+            ArgSpec::opt_flag("flag").short('\u{1f980}').help("Flag"),
+            ArgSpec::opt_flag("plain"),
+        ];
+        const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+        let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
+        let mut output = std::vec::Vec::new();
+        parser.print_help_std(&mut output).unwrap();
+        assert_eq!(output, "-\u{1f980}, --flag   Flag\n     --plain\n".as_bytes());
     }
 }
