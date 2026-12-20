@@ -19,6 +19,7 @@ const-args = { version = "0.0.2", features = ["derive"] }
 use const_args::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]
+#[command(name = "example", version = "1.0", about = "Example CLI")]
 struct Cli<'a> {
     #[arg(short, long)]
     verbose: bool,
@@ -70,6 +71,10 @@ kebab-case; override a name with `#[command(name = "name")]`.
 argument specifications as `ArgParser`s for help printing. Help flags and
 process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
+
+On a `Parser` struct, `#[command(...)]` accepts string literals for `name`,
+`version`, `author`, `about`, and `long_about`. These values are stored in the
+generated `ArgParserSpec`; they are not currently printed by the parser.
 
 This is a subset of clap, not a compatibility implementation. Repeated
 arguments, type conversion beyond strings, tuple variants, multiple lifetimes

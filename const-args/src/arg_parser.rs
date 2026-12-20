@@ -220,11 +220,41 @@ impl ArgSpec {
 //-----------------------------------------------------------------------------
 pub struct ArgParserSpec {
     arg_specs: &'static [ArgSpec],
+    name: &'static str,
+    version: &'static str,
+    author: &'static str,
+    about: &'static str,
+    long_about: &'static str,
 }
 
 impl ArgParserSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
-        Self { arg_specs }
+        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "" }
+    }
+
+    pub const fn name(mut self, name: &'static str) -> Self {
+        self.name = name;
+        self
+    }
+
+    pub const fn version(mut self, version: &'static str) -> Self {
+        self.version = version;
+        self
+    }
+    
+    pub const fn author(mut self, author: &'static str) -> Self {
+        self.author = author;
+        self
+    }
+    
+    pub const fn about(mut self, about: &'static str) -> Self {
+        self.about = about;
+        self
+    }
+
+    pub const fn long_about(mut self, long_about: &'static str) -> Self {
+        self.long_about = long_about;
+        self
     }
 }
 
@@ -494,7 +524,9 @@ mod tests {
                 ArgSpec::opt_flag("arg1").help("Argument 1").short("a"),
                 ArgSpec::opt_flag("arg2").help("Argument 2").short("b"),
             ];
-            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
+            const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS)
+                .name("cmd").author("Author").version("1.0.0")
+                .about("Short description").long_about("long_about");
             ArgParser::new(&ARG_PARSER_SPEC, Default::default())
         };
         assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");

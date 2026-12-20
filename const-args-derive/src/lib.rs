@@ -34,6 +34,67 @@ struct Options {
     name: Option<String>,
 }
 
+#[derive(Default)]
+struct CommandOptions {
+    name: Option<LitStr>,
+    version: Option<LitStr>,
+    author: Option<LitStr>,
+    about: Option<LitStr>,
+    long_about: Option<LitStr>,
+}
+
+fn command_options(attrs: &[Attribute]) -> syn::Result<CommandOptions> {
+    let mut opts = CommandOptions::default();
+    for attr in attrs {
+        if attr.path().is_ident("arg") {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "arg attributes on the parser type are not supported",
+            ));
+        }
+        if attr.path().is_ident("command") {
+            attr.parse_nested_meta(|meta| {
+                let (value, name) = if meta.path.is_ident("name") {
+                    (&mut opts.name, "name")
+                } else if meta.path.is_ident("version") {
+                    (&mut opts.version, "version")
+                } else if meta.path.is_ident("author") {
+                    (&mut opts.author, "author")
+                } else if meta.path.is_ident("about") {
+                    (&mut opts.about, "about")
+                } else if meta.path.is_ident("long_about") {
+                    (&mut opts.long_about, "long_about")
+                } else {
+                    return Err(meta.error("unsupported command attribute on parser type"));
+                };
+                if value.is_some() {
+                    return Err(meta.error(format!("duplicate {name}")));
+                }
+                *value = Some(meta.value()?.parse()?);
+                Ok(())
+            })?;
+        }
+    }
+    Ok(opts)
+}
+
+fn parser_spec(specs: Tokens, opts: &CommandOptions) -> Tokens {
+    let mut spec = quote!(::const_args::ArgParserSpec::new(#specs));
+    for (name, value) in [
+        ("name", &opts.name),
+        ("version", &opts.version),
+        ("author", &opts.author),
+        ("about", &opts.about),
+        ("long_about", &opts.long_about),
+    ] {
+        if let Some(value) = value {
+            let method = format_ident!("{name}");
+            spec = quote!(#spec.#method(#value));
+        }
+    }
+    spec
+}
+
 fn kebab(name: &str) -> String {
     let name = name.strip_prefix("r#").unwrap_or(name);
     let chars: Vec<char> = name.chars().collect();
@@ -338,6 +399,7 @@ fn body(
     constructor: Tokens,
     borrowed: bool,
     skip_command: bool,
+    command_options: &CommandOptions,
 ) -> syn::Result<(Tokens, Vec<Tokens>)> {
     let fields = fields_info(fields)?;
     let mut declarations = Vec::new();
@@ -517,12 +579,13 @@ fn body(
         format_ident!("parse_each")
     };
     let build = quote!(#constructor { #(#assignments),* });
+    let parser_spec = parser_spec(quote!(__CONST_ARGS_SPECS), command_options);
     let tokens = quote! {
         #(#declarations)*
         let mut __const_args_error = None;
         const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
         const __CONST_ARGS_PARSER_SPEC: ::const_args::ArgParserSpec =
-            ::const_args::ArgParserSpec::new(__CONST_ARGS_SPECS);
+            #parser_spec;
         let __const_args_parser = ::const_args::ArgParser::new(&__CONST_ARGS_PARSER_SPEC, #config);
         __const_args_parser.#parse(&mut __const_args_iter, |arg| {
             match arg {
@@ -538,14 +601,7 @@ fn body(
 }
 
 fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
-    for attr in &input.attrs {
-        if attr.path().is_ident("arg") || attr.path().is_ident("command") {
-            return Err(syn::Error::new_spanned(
-                attr,
-                "attributes on the parser type are not supported",
-            ));
-        }
-    }
+    let command_options = command_options(&input.attrs)?;
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(
             input,
@@ -561,13 +617,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     let (lt, has_lifetime) = lifetime(input)?;
     validate_lifetimes(&data.fields, &lt, has_lifetime)?;
     let method_lt = if has_lifetime { quote!() } else { quote!(#lt,) };
-    let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, false)?;
+    let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, false, &command_options)?;
     let owned_method = if !has_lifetime
         && fields_info(&data.fields)?
             .iter()
             .all(|f| f.options.subcommand || !is_str_ref(f.inner))
     {
-        let (owned_body, _) = body(&data.fields, quote!(Self), false, false)?;
+        let (owned_body, _) = body(&data.fields, quote!(Self), false, false, &command_options)?;
         quote! {
             pub fn try_parse_owned_from<__ConstArgsIter, __ConstArgsItem>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
             where
@@ -582,12 +638,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
         quote!()
     };
     let ident = &input.ident;
+    let parser_spec = parser_spec(quote!(SPECS), &command_options);
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
             pub fn command() -> ::const_args::ArgParser {
                 const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-                const PARSER_SPEC: ::const_args::ArgParserSpec = ::const_args::ArgParserSpec::new(SPECS);
+                const PARSER_SPEC: ::const_args::ArgParserSpec = #parser_spec;
                 ::const_args::ArgParser::new(&PARSER_SPEC, ::const_args::ArgConfig::new())
             }
 
@@ -655,7 +712,13 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         let variant_ident = &variant.ident;
         identify.push(quote!(#name => Ok(#index)));
         let constructor = quote!(Self::#variant_ident);
-        let (parse, specs) = body(&variant.fields, constructor.clone(), true, true)?;
+        let (parse, specs) = body(
+            &variant.fields,
+            constructor.clone(),
+            true,
+            true,
+            &CommandOptions::default(),
+        )?;
         commands.push(quote!(#name => {
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
             const PARSER_SPEC: ::const_args::ArgParserSpec = ::const_args::ArgParserSpec::new(SPECS);
@@ -669,7 +732,13 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         {
             can_own = false;
         }
-        let (parse, _) = body(&variant.fields, constructor, false, true)?;
+        let (parse, _) = body(
+            &variant.fields,
+            constructor,
+            false,
+            true,
+            &CommandOptions::default(),
+        )?;
         owned.push(quote!(#index => { #parse }));
     }
     let owned_method = if can_own {
@@ -729,6 +798,41 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parser_command_metadata_is_applied_to_all_generated_parsers() {
+        let input: DeriveInput = syn::parse_quote! {
+            #[command(name = "my-app", version = "1.2", author = "Author")]
+            #[command(about = "Summary", long_about = "Details")]
+            struct Args { value: String }
+        };
+        let expanded = expand_parser(&input).unwrap().to_string();
+        for expected in [
+            quote!(.name("my-app")),
+            quote!(.version("1.2")),
+            quote!(.author("Author")),
+            quote!(.about("Summary")),
+            quote!(.long_about("Details")),
+        ] {
+            assert_eq!(expanded.matches(&expected.to_string()).count(), 3);
+        }
+    }
+
+    #[test]
+    fn parser_command_rejects_invalid_attributes() {
+        for source in [
+            "#[command(name = \"one\", name = \"two\")] struct Args {}",
+            "#[command(about = \"one\")] #[command(about = \"two\")] struct Args {}",
+            "#[command(version)] struct Args {}",
+            "#[command(author = 42)] struct Args {}",
+            "#[command(subcommand)] struct Args {}",
+            "#[command(unknown = \"value\")] struct Args {}",
+            "#[arg(help = \"value\")] struct Args {}",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+    }
 
     #[test]
     fn rejects_ambiguous_and_unsupported_fields() {

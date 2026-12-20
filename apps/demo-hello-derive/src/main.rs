@@ -2,6 +2,7 @@ use const_args::Parser;
 use std::env;
 
 #[derive(Debug, Parser)]
+#[command(name = "demo-hello", version = "0.1.0", about = "A hello command")]
 #[allow(dead_code)]
 struct Args<'a> {
     /// Show help for the main command

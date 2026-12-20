@@ -7,6 +7,8 @@ use alloc::{string::String, vec};
 use const_args::{ArgError, Parser, Subcommand};
 
 #[derive(Debug, PartialEq, Parser)]
+#[command(name = "cli", version = "1.0", author = "Author")]
+#[command(about = "Short description", long_about = "Long description")]
 struct Cli<'a> {
     #[arg(short, long)]
     verbose: bool,
@@ -32,6 +34,8 @@ enum Command<'a> {
 }
 
 #[derive(Debug, PartialEq, Parser)]
+#[command()]
+#[command(name = "owned")]
 struct Owned {
     #[arg(long)]
     output: String,
