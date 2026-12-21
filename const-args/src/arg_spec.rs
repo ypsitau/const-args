@@ -226,7 +226,7 @@ impl ArgParserSpec {
 impl ArgParserSpec {
     pub async fn emit_help<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
     where
-        Emitter: ArgHelpEmitter,
+        Emitter: ArgMsgEmitter,
     {
         let has_options = self.arg_specs.iter().map(|arg_spec| arg_spec.is_option()).max().unwrap_or(false);
         let has_positionals = self.arg_specs.iter().map(|arg_spec| arg_spec.is_positional()).max().unwrap_or(false);
@@ -254,16 +254,16 @@ impl ArgParserSpec {
 
     pub fn emit_help_blocking<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
     where
-        Emitter: ArgHelpEmitter,
+        Emitter: ArgMsgEmitter,
     {
         embassy_futures::block_on(self.emit_help(emitter))
     }
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitter
+// ArgMsgEmitter
 //-----------------------------------------------------------------------------
-pub trait ArgHelpEmitter {
+pub trait ArgMsgEmitter {
     type Error;
 
     fn about(&mut self, arg_parser_spec: &ArgParserSpec) -> impl Future<Output = Result<(), Self::Error>> {
@@ -391,19 +391,19 @@ pub trait ArgHelpEmitter {
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterAsync
+// ArgMsgEmitterAsync
 //-----------------------------------------------------------------------------
-pub struct ArgHelpEmitterAsync<W> {
+pub struct ArgMsgEmitterAsync<W> {
     writer: W,
 }
 
-impl<W> ArgHelpEmitterAsync<W> {
+impl<W> ArgMsgEmitterAsync<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgHelpEmitter for ArgHelpEmitterAsync<W>
+impl<W> ArgMsgEmitter for ArgMsgEmitterAsync<W>
 where
     W: embedded_io_async::Write,
 {
@@ -415,19 +415,19 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterBlocking
+// ArgMsgEmitterBlocking
 //-----------------------------------------------------------------------------
-pub struct ArgHelpEmitterBlocking<W> {
+pub struct ArgMsgEmitterBlocking<W> {
     writer: W,
 }
 
-impl<W> ArgHelpEmitterBlocking<W> {
+impl<W> ArgMsgEmitterBlocking<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgHelpEmitter for ArgHelpEmitterBlocking<W>
+impl<W> ArgMsgEmitter for ArgMsgEmitterBlocking<W>
 where
     W: embedded_io::Write,
 {
@@ -439,22 +439,22 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEmitterStd
+// ArgMsgEmitterStd
 //-----------------------------------------------------------------------------
 #[cfg(feature = "std")]
-pub struct ArgHelpEmitterStd<W> {
+pub struct ArgMsgEmitterStd<W> {
     writer: W,
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgHelpEmitterStd<W> {
+impl<W> ArgMsgEmitterStd<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgHelpEmitter for ArgHelpEmitterStd<W>
+impl<W> ArgMsgEmitter for ArgMsgEmitterStd<W>
 where
     W: std::io::Write,
 {
@@ -478,7 +478,7 @@ mod tests {
 
     struct Emitter(Rc<RefCell<String>>);
 
-    impl ArgHelpEmitter for Emitter {
+    impl ArgMsgEmitter for Emitter {
         type Error = Infallible;
 
         fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>> {

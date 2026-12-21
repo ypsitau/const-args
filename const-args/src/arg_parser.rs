@@ -1,6 +1,6 @@
 use crate::{
     ArgParserSpec, ArgSpec,
-    ArgHelpEmitter, ArgHelpEmitterAsync, ArgHelpEmitterBlocking, ArgHelpEmitterStd,
+    ArgMsgEmitter, ArgMsgEmitterAsync, ArgMsgEmitterBlocking, ArgMsgEmitterStd,
 };
 #[cfg(feature = "std")]
 extern crate alloc;
@@ -139,27 +139,27 @@ impl ArgParser {
         None
     }
 
-    pub async fn emit_help_async<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+    pub async fn emit_help_async<E: ArgMsgEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
         self.arg_parser_spec.emit_help(emitter).await
     }
 
-    pub fn emit_help_blocking<E: ArgHelpEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
+    pub fn emit_help_blocking<E: ArgMsgEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
         embassy_futures::block_on(self.emit_help_async(emitter))
     }
 
     pub async fn print_help_async<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgHelpEmitterAsync::new(writer);
+        let mut emitter = ArgMsgEmitterAsync::new(writer);
         self.emit_help_async(&mut emitter).await
     }
 
     pub fn print_help_blocking<W: embedded_io::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgHelpEmitterBlocking::new(writer);
+        let mut emitter = ArgMsgEmitterBlocking::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut emitter))
     }
 
     #[cfg(feature = "std")]
     pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
-        let mut emitter = ArgHelpEmitterStd::new(writer);
+        let mut emitter = ArgMsgEmitterStd::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut emitter))
     }
 }
