@@ -1,7 +1,4 @@
-use crate::{
-    ArgParserSpec, ArgSpec,
-    ArgPrinter, ArgPrinterAsync, ArgPrinterBlocking, ArgPrinterStd,
-};
+use crate::{ ArgParserSpec, ArgSpec, ArgPrinter, };
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -148,18 +145,18 @@ impl ArgParser {
     }
 
     pub async fn print_help_async<Writer: embedded_io_async::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
-        let mut printer = ArgPrinterAsync::new(writer);
+        let mut printer = crate::ArgPrinterAsync::new(writer);
         self.emit_help_async(&mut printer).await
     }
 
     pub fn print_help_blocking<Writer: embedded_io::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
-        let mut printer = ArgPrinterBlocking::new(writer);
+        let mut printer = crate::ArgPrinterBlocking::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
 
     #[cfg(feature = "std")]
     pub fn print_help_std<Writer: std::io::Write>(&self, writer: &mut Writer) -> Result<(), std::io::Error> {
-        let mut printer = ArgPrinterStd::new(writer);
+        let mut printer = crate::ArgPrinterStd::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
 }
