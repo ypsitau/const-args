@@ -1,6 +1,6 @@
 use crate::{
     ArgParserSpec, ArgSpec,
-    ArgMsgEmitter, ArgMsgEmitterAsync, ArgMsgEmitterBlocking, ArgMsgEmitterStd,
+    ArgPrinter, ArgPrinterAsync, ArgPrinterBlocking, ArgPrinterStd,
 };
 #[cfg(feature = "std")]
 extern crate alloc;
@@ -139,28 +139,28 @@ impl ArgParser {
         None
     }
 
-    pub async fn emit_help_async<E: ArgMsgEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
-        self.arg_parser_spec.emit_help(emitter).await
+    pub async fn emit_help_async<Printer: ArgPrinter>(&self, printer: &mut Printer) -> Result<(), Printer::Error> {
+        self.arg_parser_spec.print_help(printer).await
     }
 
-    pub fn emit_help_blocking<E: ArgMsgEmitter>(&self, emitter: &mut E) -> Result<(), E::Error> {
-        embassy_futures::block_on(self.emit_help_async(emitter))
+    pub fn emit_help_blocking<Printer: ArgPrinter>(&self, printer: &mut Printer) -> Result<(), Printer::Error> {
+        embassy_futures::block_on(self.emit_help_async(printer))
     }
 
-    pub async fn print_help_async<W: embedded_io_async::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgMsgEmitterAsync::new(writer);
-        self.emit_help_async(&mut emitter).await
+    pub async fn print_help_async<Writer: embedded_io_async::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
+        let mut printer = ArgPrinterAsync::new(writer);
+        self.emit_help_async(&mut printer).await
     }
 
-    pub fn print_help_blocking<W: embedded_io::Write>(&self, writer: &mut W) -> Result<(), W::Error> {
-        let mut emitter = ArgMsgEmitterBlocking::new(writer);
-        embassy_futures::block_on(self.emit_help_async(&mut emitter))
+    pub fn print_help_blocking<Writer: embedded_io::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
+        let mut printer = ArgPrinterBlocking::new(writer);
+        embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
 
     #[cfg(feature = "std")]
-    pub fn print_help_std<W: std::io::Write>(&self, writer: &mut W) -> Result<(), std::io::Error> {
-        let mut emitter = ArgMsgEmitterStd::new(writer);
-        embassy_futures::block_on(self.emit_help_async(&mut emitter))
+    pub fn print_help_std<Writer: std::io::Write>(&self, writer: &mut Writer) -> Result<(), std::io::Error> {
+        let mut printer = ArgPrinterStd::new(writer);
+        embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
 }
 

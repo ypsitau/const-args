@@ -63,7 +63,7 @@ impl ArgSpec {
             short: None,
             help: "",
             long_help: "",
-            value_name: "VAL",
+            value_name: "",
             break_parsing: false,
             as_sub_command: false,
         }
@@ -190,11 +190,12 @@ pub struct ArgParserSpec {
     author: &'static str,
     about: &'static str,
     long_about: &'static str,
+    value_name_default: &'static str,
 }
 
 impl ArgParserSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
-        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "" }
+        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "", value_name_default: "VALUE" }
     }
 
     pub const fn name(mut self, name: &'static str) -> Self {
@@ -221,33 +222,38 @@ impl ArgParserSpec {
         self.long_about = long_about;
         self
     }
+
+    pub const fn value_name(mut self, value_name: &'static str) -> Self {
+        self.value_name_default = value_name;
+        self
+    }
 }
 
 impl ArgParserSpec {
-    pub async fn emit_help<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
+    pub async fn print_help<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
     where
-        Emitter: ArgMsgEmitter,
+        Printer: ArgPrinter,
     {
         let mut proceeded = false;
-        emitter.about(&self, &mut proceeded).await?;
-        emitter.usage(&self, &mut proceeded).await?;
-        emitter.arguments(&self, &mut proceeded).await?;
-        emitter.options(&self, &mut proceeded).await?;
+        printer.about(&self, &mut proceeded).await?;
+        printer.usage(&self, &mut proceeded).await?;
+        printer.arguments(&self, &mut proceeded).await?;
+        printer.options(&self, &mut proceeded).await?;
         Ok(())
     }
 
-    pub fn emit_help_blocking<Emitter>(&self, emitter: &mut Emitter) -> Result<(), Emitter::Error>
+    pub fn print_help_blocking<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
     where
-        Emitter: ArgMsgEmitter,
+        Printer: ArgPrinter,
     {
-        embassy_futures::block_on(self.emit_help(emitter))
+        embassy_futures::block_on(self.print_help(printer))
     }
 }
 
 //-----------------------------------------------------------------------------
-// ArgMsgEmitter
+// ArgPrinter
 //-----------------------------------------------------------------------------
-pub trait ArgMsgEmitter {
+pub trait ArgPrinter {
     type Error;
 
     fn about(&mut self, arg_parser_spec: &ArgParserSpec, proceeded: &mut bool) -> impl Future<Output = Result<(), Self::Error>> {
@@ -315,10 +321,11 @@ pub trait ArgMsgEmitter {
             if *proceeded { self.newline().await?; }
             self.heading("Options").await?;
             let max_long_len = arg_parser_spec.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
-            let max_value_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_option()).map(|arg_spec| arg_spec.value_name.len()).max().unwrap_or(0);
+            let max_value_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_opt_value()).map(|arg_spec|
+                if arg_spec.value_name.is_empty() { arg_parser_spec.value_name_default.len() } else { arg_spec.value_name.len() }).max().unwrap_or(0);
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_option()) {
                 self.begin_entry().await?;
-                self.arg_spec_option(arg_spec, max_long_len, max_value_name_len).await?;
+                self.arg_spec_option(arg_spec, arg_parser_spec.value_name_default, max_long_len, max_value_name_len).await?;
                 self.end_entry().await?;
             }
             *proceeded = true;
@@ -359,7 +366,7 @@ pub trait ArgMsgEmitter {
         }
     }
 
-    fn arg_spec_option(&mut self, arg_spec: &ArgSpec, max_long_len: usize, max_value_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
+    fn arg_spec_option(&mut self, arg_spec: &ArgSpec, value_name_default: &str, max_long_len: usize, max_value_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
             if let Some(short) = arg_spec.short {
                 self.text("-").await?;
@@ -379,13 +386,15 @@ pub trait ArgMsgEmitter {
                 self.text(arg_spec.long).await?;
                 max_long_len - arg_spec.long.len()
             };
-            let padding_len = padding_len + if arg_spec.value_name.is_empty() {
-                2 + max_value_name_len + 1
-            } else {
+            let padding_len = padding_len + if arg_spec.is_opt_value() {
+                let value_name = if arg_spec.value_name.is_empty()
+                    { value_name_default } else { arg_spec.value_name };
                 self.text(" <").await?;
-                self.text(arg_spec.value_name).await?;
+                self.text(value_name).await?;
                 self.text(">").await?;
-                max_value_name_len - arg_spec.value_name.len()
+                max_value_name_len - value_name.len()
+            } else {
+                2 + max_value_name_len + 1
             };
             if !arg_spec.help.is_empty() {
                 self.padding(padding_len + 2).await?;
@@ -408,19 +417,19 @@ pub trait ArgMsgEmitter {
 }
 
 //-----------------------------------------------------------------------------
-// ArgMsgEmitterAsync
+// ArgPrinterAsync
 //-----------------------------------------------------------------------------
-pub struct ArgMsgEmitterAsync<W> {
+pub struct ArgPrinterAsync<W> {
     writer: W,
 }
 
-impl<W> ArgMsgEmitterAsync<W> {
+impl<W> ArgPrinterAsync<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgMsgEmitter for ArgMsgEmitterAsync<W>
+impl<W> ArgPrinter for ArgPrinterAsync<W>
 where
     W: embedded_io_async::Write,
 {
@@ -432,19 +441,19 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgMsgEmitterBlocking
+// ArgPrinterBlocking
 //-----------------------------------------------------------------------------
-pub struct ArgMsgEmitterBlocking<W> {
+pub struct ArgPrinterBlocking<W> {
     writer: W,
 }
 
-impl<W> ArgMsgEmitterBlocking<W> {
+impl<W> ArgPrinterBlocking<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
-impl<W> ArgMsgEmitter for ArgMsgEmitterBlocking<W>
+impl<W> ArgPrinter for ArgPrinterBlocking<W>
 where
     W: embedded_io::Write,
 {
@@ -456,22 +465,22 @@ where
 }
 
 //-----------------------------------------------------------------------------
-// ArgMsgEmitterStd
+// ArgPrinterStd
 //-----------------------------------------------------------------------------
 #[cfg(feature = "std")]
-pub struct ArgMsgEmitterStd<W> {
+pub struct ArgPrinterStd<W> {
     writer: W,
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgMsgEmitterStd<W> {
+impl<W> ArgPrinterStd<W> {
     pub fn new(writer: W) -> Self {
         Self { writer }
     }
 }
 
 #[cfg(feature = "std")]
-impl<W> ArgMsgEmitter for ArgMsgEmitterStd<W>
+impl<W> ArgPrinter for ArgPrinterStd<W>
 where
     W: std::io::Write,
 {
@@ -493,9 +502,9 @@ mod tests {
     use alloc::{rc::Rc, string::String};
     use core::{cell::RefCell, convert::Infallible};
 
-    struct Emitter(Rc<RefCell<String>>);
+    struct Printer(Rc<RefCell<String>>);
 
-    impl ArgMsgEmitter for Emitter {
+    impl ArgPrinter for Printer {
         type Error = Infallible;
 
         fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>> {
@@ -507,8 +516,8 @@ mod tests {
     #[test]
     fn default_emitter_methods_are_lazy_and_support_non_send_implementations() {
         let output = Rc::new(RefCell::new(String::new()));
-        let mut emitter = Emitter(output.clone());
-        let future = emitter.heading("Usage");
+        let mut printer = Printer(output.clone());
+        let future = printer.heading("Usage");
         assert!(output.borrow().is_empty());
         embassy_futures::block_on(future).unwrap();
         assert_eq!(&*output.borrow(), "Usage:\n");
