@@ -1,11 +1,34 @@
 # const-args
 
-A no_std, allocation-free argument parser with static argument specifications.
+A no_std, allocation-free argument parser with constant argument specifications.
 
 ## Features
 
-- No dynamic memory allocation
+const-args is a Rust crate for parsing command-line arguments mainly designed for `no_std` environments of embedded systems like microcontrollers, RP2040, ESP32, and similar platforms. It has following key features:
+
 - Works in `no_std` environments
+- Clap-like derive macros to generate argument parsers
+- Constant argument specifications
+- No dynamic memory allocation - works without `alloc`
+- Flexible help output to various destinations like `embedded_io_async` in embedded environments and stderr in standard environments
+
+## Quick Try
+
+There are a few demo programs that run on a host machine to demonstrate the usage of const-args.
+
+`demo-hello-derive` is a demo program that showcases the derive-based argument parsing.
+
+```sh
+cargo run -p demo-hello-derive -- -f --value1 example first second
+cargo run -p demo-hello-derive -- --help
+```
+
+`demo-subcmd-derive` is a demo program that showcases the derive-based subcommand parsing.
+
+```sh
+cargo run -p demo-subcmd-derive -- -f add --avalue1 example
+cargo run -p demo-subcmd-derive -- remove --help
+```
 
 ## Derive
 
@@ -89,24 +112,3 @@ and generic types are not yet supported. `try_parse_owned_from` is not
 available when the output contains borrowed fields. The macro currently expects
 the dependency to be named `const_args` in the consuming crate. The special
 `--` end-of-options marker is not currently supported.
-
-Run the derive-based hello demo with:
-
-```sh
-cargo run -p demo-hello-derive -- -f --value1 example first second
-cargo run -p demo-hello-derive -- --help
-```
-
-Unlike the manual `demo-hello`, this demo displays the command name separately:
-the derive parser skips it rather than storing it in the result. It also checks
-all arguments before displaying help; help does not stop parsing early.
-
-The derive-based subcommand demo supports `add` and `remove`:
-
-```sh
-cargo run -p demo-subcmd-derive -- -f add --avalue1 example
-cargo run -p demo-subcmd-derive -- remove --help
-```
-
-Like the derive-based hello demo, it displays the command name separately and
-validates all arguments before showing either top-level or subcommand help.

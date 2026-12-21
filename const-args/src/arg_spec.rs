@@ -230,30 +230,8 @@ impl ArgParserSpec {
     {
         let has_options = self.arg_specs.iter().map(|arg_spec| arg_spec.is_option()).max().unwrap_or(false);
         let has_positionals = self.arg_specs.iter().map(|arg_spec| arg_spec.is_positional()).max().unwrap_or(false);
-        if !self.long_about.is_empty() {
-            emitter.text(self.long_about).await?;
-            if !self.long_about.ends_with('\n') {
-                emitter.text("\n").await?;
-            }
-        } else if !self.about.is_empty() {
-            emitter.text(self.about).await?;
-            if !self.about.ends_with('\n') {
-                emitter.text("\n").await?;
-            }
-        }
-        if !self.name.is_empty() {
-            emitter.heading("Usage").await?;
-            emitter.begin_entry().await?;
-            emitter.command_name(self.name).await?;
-            if has_options {
-                emitter.text(" [OPTIONS]").await?;
-            }
-            for arg_spec in self.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
-                emitter.text(" ").await?;
-                emitter.text(arg_spec.name).await?;
-            }
-            emitter.end_entry().await?;
-        }
+        emitter.about(&self).await?;
+        emitter.usage(&self).await?;
         if has_positionals {
             emitter.heading("Arguments").await?;
             for arg_spec in self.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
@@ -287,6 +265,43 @@ impl ArgParserSpec {
 //-----------------------------------------------------------------------------
 pub trait ArgHelpEmitter {
     type Error;
+
+    fn about(&mut self, arg_parser_spec: &ArgParserSpec) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            if !arg_parser_spec.long_about.is_empty() {
+                self.text(arg_parser_spec.long_about).await?;
+                if !arg_parser_spec.long_about.ends_with('\n') {
+                    self.text("\n").await?;
+                }
+            } else if !arg_parser_spec.about.is_empty() {
+                self.text(arg_parser_spec.about).await?;
+                if !arg_parser_spec.about.ends_with('\n') {
+                    self.text("\n").await?;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn usage(&mut self, arg_parser_spec: &ArgParserSpec) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            if !arg_parser_spec.name.is_empty() {
+                self.text("Usage: ").await?;
+                self.command_name(arg_parser_spec.name).await?;
+                let has_options = arg_parser_spec.arg_specs.iter().any(|arg_spec| arg_spec.is_option());
+                if has_options {
+                    self.text(" [OPTIONS]").await?;
+                }
+                for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
+                    self.text(" ").await?;
+                    self.text(arg_spec.name).await?;
+                }
+                self.newline().await?;
+            }
+            Ok(())
+        }
+    }
+
 
     fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>>;
 
