@@ -80,6 +80,8 @@ Neither parsing method collects the iterator. Borrowed parsing works in
 `no_std` without `alloc`; `String` output fields allocate when copied. For an
 owned output type, `try_parse_from` also accepts borrowed input.
 
+### Field types
+
 Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
 `u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
 `Option` of a string or numeric type. Other named types are treated as
@@ -93,15 +95,63 @@ Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
 invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
 as positional arguments or option values. An explicitly defined short option
 takes precedence over a positional number with the same spelling.
-Field attributes support
-`short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
-`long_help = "..."`, `value_name = "..."`, and `default_value = "..."`.
+
+### Derive attributes
+
+The following `#[command(...)]` attributes apply to a `Parser` struct. Values
+must be string literals.
+
+| Attribute | Description |
+| --- | --- |
+| `name = "..."` | Command name; defaults to the consuming Cargo package name. |
+| `version = "..."` | Command version; defaults to the consuming Cargo package version. |
+| `author = "..."` | Command author. |
+| `about = "..."` | Short command description. |
+| `long_about = "..."` | Long command description. |
+
+These are stored in the generated specification. The default help printer uses
+`long_about` when present, otherwise `about`, and includes the command name in
+usage. It does not display the author or version.
+
+On a field of a `Parser` struct or a named `Subcommand` variant, `#[arg(...)]`
+supports:
+
+| Attribute | Description |
+| --- | --- |
+| `short` | Use the first character of the field name as the short option. |
+| `short = 'x'` | Set the short option explicitly. |
+| `long` | Use the kebab-case field name as the long option. |
+| `long = "name"` | Set the long option explicitly. |
+| `help = "..."` | Set the short help text. |
+| `long_help = "..."` | Set the long help text in the specification. |
+| `value_name = "..."` | Set the value placeholder shown for an option. |
+| `default_value = "..."` | Set the string default for an absent value; not supported for boolean flags. |
+| `value_enum` | Explicitly parse the field as a `ValueEnum`. |
+
 Short options use one character; the manual API sets them with `.short('x')`.
-Unsupported attributes and field types are rejected. Field documentation
-comments supply `help` and `long_help` when the corresponding attributes are
-absent. For multiple lines, `help` uses the first non-empty line if the next
-line is blank; otherwise it uses the full comment. `long_help` uses the full
-comment, preserving line breaks and excluding leading and trailing blank lines.
+The default help printer displays `help`, not field `long_help`.
+
+The remaining `#[command(...)]` attributes are:
+
+| Attribute | Applies to | Description |
+| --- | --- | --- |
+| `subcommand` | A `Parser` struct field or named `Subcommand` variant field | Selects a nested `Subcommand` or `Option` of one. Only one is allowed; it must be the final field and cannot have `#[arg(...)]` attributes. |
+| `name = "..."` | A `Subcommand` enum variant | Overrides its default kebab-case name; names must be nonempty and unique. |
+
+A subcommand field cannot follow an optional positional argument or have
+documentation comments.
+`#[arg(...)]` is not supported on parser types, subcommand variants, or
+subcommand fields; `#[command(...)]` on a `Subcommand` enum itself is not
+supported. Unsupported and duplicate attributes are rejected.
+
+When explicit descriptions are absent, documentation comments supply
+`about` and `long_about` for parser structs, and `help` and `long_help` for
+argument fields. For multiple lines, the short description uses the first non-empty
+line if the next line is blank; otherwise it uses the full comment. The long
+description uses the full comment, preserving line breaks and excluding
+leading and trailing blank lines.
+
+### Value enums
 
 Derive `ValueEnum` for an enum of unit variants:
 
@@ -145,15 +195,6 @@ kebab-case; override a name with `#[command(name = "name")]`.
 argument specifications as `ArgParser`s for help printing. Help flags and
 process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
-
-On a `Parser` struct, `#[command(...)]` accepts string literals for `name`,
-`version`, `author`, `about`, and `long_about`. If `name` or `version` is omitted,
-it defaults to the consuming Cargo package's name or version, respectively.
-Explicit values take precedence. These values are stored in the generated
-`ArgParserSpec`; the name is used in help output.
-The struct's documentation comment supplies `about` and `long_about` when the
-corresponding attributes are absent, using the same rules as field `help` and
-`long_help`. The descriptions are not currently printed by the parser.
 
 This is a subset of clap, not a compatibility implementation. Repeated
 arguments, type conversion beyond strings, numeric primitives, and `ValueEnum`
