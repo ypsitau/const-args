@@ -38,6 +38,10 @@ pub struct ArgSpec {
     pub as_sub_command: bool,
     pub allow_negative_values: bool,
     pub possible_values: &'static [&'static str],
+    pub multiple_values: bool,
+    pub min_values: usize,
+    pub max_values: usize,
+    pub value_delimiter: Option<char>,
 }
 
 impl ArgSpec {
@@ -55,6 +59,10 @@ impl ArgSpec {
             as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
+            multiple_values: false,
+            min_values: 1,
+            max_values: 1,
+            value_delimiter: None,
         }
     }
 
@@ -72,6 +80,10 @@ impl ArgSpec {
             as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
+            multiple_values: false,
+            min_values: 1,
+            max_values: 1,
+            value_delimiter: None,
         }
     }
 
@@ -89,6 +101,10 @@ impl ArgSpec {
             as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
+            multiple_values: false,
+            min_values: 1,
+            max_values: 1,
+            value_delimiter: None,
         }
     }
 
@@ -106,6 +122,10 @@ impl ArgSpec {
             as_sub_command: true,
             allow_negative_values: false,
             possible_values: &[],
+            multiple_values: false,
+            min_values: 1,
+            max_values: 1,
+            value_delimiter: None,
         }
     }
 
@@ -173,6 +193,28 @@ impl ArgSpec {
     /// Sets the values displayed in help for this argument.
     pub const fn possible_values(mut self, values: &'static [&'static str]) -> Self {
         self.possible_values = values;
+        self
+    }
+
+    /// Sets the minimum and maximum number of values accepted per occurrence.
+    pub const fn num_args(mut self, min: usize, max: usize) -> Self {
+        assert!(min <= max, "num_args minimum exceeds maximum");
+        if matches!(self.arg_type, ArgType::Positional) {
+            self.arg_occurrence = if self.is_optional() {
+                ArgOccurrence::ZeroOrMore
+            } else {
+                ArgOccurrence::OneOrMore
+            };
+        }
+        self.multiple_values = true;
+        self.min_values = min;
+        self.max_values = max;
+        self
+    }
+
+    /// Sets the delimiter used to split each input value.
+    pub const fn value_delimiter(mut self, delimiter: char) -> Self {
+        self.value_delimiter = Some(delimiter);
         self
     }
 

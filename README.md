@@ -86,7 +86,8 @@ Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
 `u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
 `Option` of a string or numeric type. Other named types are treated as
 `ValueEnum` types and must implement that trait; they may also be wrapped in
-`Option`. `#[arg(value_enum)]` remains available for explicitly selecting that
+`Option`. `Vec<T>` and `heapless::Vec<T, N>` accept multiple values of these
+types, including `bool`. `#[arg(value_enum)]` remains available for explicitly selecting that
 conversion. Value fields without `short` or `long`
 are positional; otherwise they are options. A boolean is a flag, with a long
 name inferred from the field name unless a short or long name is specified.
@@ -129,6 +130,8 @@ supports:
 | `default_value_t = expression` | Set a typed default for an absent argument. |
 | `default_value_t` | Use the field type's `Default::default()` for an absent argument. |
 | `value_enum` | Explicitly parse the field as a `ValueEnum`. |
+| `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
+| `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
 
 Short options use one character; the manual API sets them with `.short('x')`.
 The default help printer displays `help`, not field `long_help`.
@@ -159,6 +162,38 @@ Unlike clap, typed defaults are applied directly rather than converted to text
 and parsed again. They do not require `Display`, are evaluated each time an
 argument is absent, and are not displayed in help. This preserves `no_std` and
 allocation-free parsing.
+
+### Multiple values
+
+```rust
+extern crate alloc;
+use alloc::vec::Vec;
+use const_args::Parser;
+
+#[derive(Parser)]
+struct Cli {
+    #[arg(long, num_args = 1..=3, value_delimiter = ',')]
+    values: Vec<u32>,
+}
+
+let args = Cli::try_parse_from(["app", "--values", "1,2", "--values", "3"]).unwrap();
+assert_eq!(args.values, [1, 2, 3]);
+```
+
+`num_args` accepts an exact count or a Rust range such as `2`, `1..=3`,
+`1..3`, `1..`, or `..=3`. It counts values **after** delimiter splitting and
+applies separately to each option occurrence. Repeated options append their
+values. An absent `Vec` field is empty. By default, a `Vec<T>` option accepts
+one or more values per occurrence, and a positional `Vec<T>` accepts any
+number. A `heapless::Vec<T, N>` accepts zero to `N` values per occurrence by
+default; its total capacity remains `N`, even with an explicit `num_args`.
+Too few or too many values return an error, as does exceeding heapless capacity.
+
+Value-taking options consume values until another option or their maximum is
+reached. A positional `Vec` must be the final positional field and cannot
+precede a subcommand. `Option<Vec<...>>` and defaults on `Vec` fields are not
+supported. `Vec<T>` requires `alloc` in the consuming crate; `heapless::Vec`
+can be used without allocation by adding `heapless` as a dependency.
 
 The remaining `#[command(...)]` attributes are:
 
@@ -225,7 +260,7 @@ argument specifications as `ArgParser`s for help printing. Help flags and
 process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
 
-This is a subset of clap, not a compatibility implementation. Repeated
+This is a subset of clap, not a compatibility implementation. Repeated scalar
 arguments, type conversion beyond strings, numeric primitives, and `ValueEnum`
 types, tuple variants, multiple lifetimes
 and generic types are not yet supported. `try_parse_owned_from` is not

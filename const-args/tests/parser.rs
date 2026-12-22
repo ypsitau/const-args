@@ -143,6 +143,28 @@ fn short_options_match_exactly_one_character() {
     }
 }
 
+#[test]
+fn multiple_values_respect_counts_and_break_parsing() {
+    const SPECS: &[ArgSpec] = &[
+        ArgSpec::opt_value("items").num_args(2, 3).value_delimiter(',').break_parsing(),
+    ];
+    const SPEC: ArgParserSpec = ArgParserSpec::new(SPECS);
+    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let mut args = ["app", "--items", "a,b", "remaining"].into_iter();
+    let mut found = alloc::vec::Vec::new();
+    parser.parse(&mut args, |arg| {
+        if let Arg::OptValue(_, value) = arg { found.push(value); }
+    }).unwrap();
+    assert_eq!(found, ["a", "b"]);
+    assert_eq!(args.next(), Some("remaining"));
+
+    const POSITIONALS: &[ArgSpec] = &[ArgSpec::positional("items").num_args(2, 2)];
+    const POSITIONAL_SPEC: ArgParserSpec = ArgParserSpec::new(POSITIONALS);
+    let parser = ArgParser::new(&POSITIONAL_SPEC, ArgConfig::new());
+    assert_eq!(parser.parse(["app", "a"], |_| {}), Err(ArgError::InvalidValueCount));
+    assert!(parser.parse(["app", "a", "b"], |_| {}).is_ok());
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn test_print_help_std() {

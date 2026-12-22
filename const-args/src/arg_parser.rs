@@ -27,6 +27,12 @@ pub enum ArgError {
 
     #[error("Invalid argument value")]
     InvalidValue,
+
+    #[error("Invalid number of argument values")]
+    InvalidValueCount,
+
+    #[error("Argument capacity exceeded")]
+    CapacityExceeded,
 }
 
 //-----------------------------------------------------------------------------
@@ -122,13 +128,13 @@ impl ArgParser {
         state.finish()
     }
 
-    fn next_positional_arg_spec(&self, i_arg_spec: &mut usize) -> Option<&'static ArgSpec> {
+    fn next_positional_arg_spec(&self, i_arg_spec: &mut usize, repeat: bool) -> Option<&'static ArgSpec> {
         let arg_specs = &self.arg_parser_spec.arg_specs; 
         if *i_arg_spec == usize::MAX {
             *i_arg_spec = 0;
         } else if *i_arg_spec < arg_specs.len() {
             let arg_spec = &arg_specs[*i_arg_spec];
-            if arg_spec.is_positional() && arg_spec.is_multiple() { return Some(arg_spec); }
+            if repeat && arg_spec.is_positional() && arg_spec.is_multiple() { return Some(arg_spec); }
             *i_arg_spec += 1;
         };
         while *i_arg_spec < arg_specs.len() {
@@ -172,15 +178,27 @@ struct ParseState<'p> {
     arg_spec_expected: Option<&'static ArgSpec>,
     i_arg_spec: usize,
     skip_finish: bool,
+    multiple_option: Option<(&'static ArgSpec, usize)>,
+    positional_count: usize,
 }
 
 impl<'p> ParseState<'p> {
     fn new(parser: &'p ArgParser) -> Self {
-        Self { parser, arg_spec_expected: None, i_arg_spec: usize::MAX, skip_finish: false }
+        Self { parser, arg_spec_expected: None, i_arg_spec: usize::MAX, skip_finish: false,
+            multiple_option: None, positional_count: 0 }
     }
 
     fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
         let arg_specs = &self.parser.arg_parser_spec.arg_specs;
+        if let Some((spec, count)) = self.multiple_option.take() {
+            if count < spec.max_values
+                && (!arg.starts_with('-') || (spec.allow_negative_values && is_negative_value(arg)))
+            {
+                let count = Self::emit_multiple(spec, count, arg, false, handler)?;
+                return Ok(self.continue_multiple_option(spec, count));
+            }
+            Self::check_multiple_count(spec, count, true)?;
+        }
         if let Some(arg_spec) = self.arg_spec_expected.take() {
             if arg.starts_with('-') && !(arg_spec.allow_negative_values && is_negative_value(arg)) {
                 return Err(ArgError::MissingOptValue);
@@ -200,6 +218,12 @@ impl<'p> ParseState<'p> {
                     if spec.long == "_" { spec.name == name } else { spec.long == name }
             }).ok_or(ArgError::UnknownOption)?;
             if arg_spec.is_opt_value() {
+                if arg_spec.multiple_values {
+                    let count = if let Some(value) = value {
+                        Self::emit_multiple(arg_spec, 0, value, false, handler)?
+                    } else { 0 };
+                    return Ok(self.continue_multiple_option(arg_spec, count));
+                }
                 if let Some(value) = value {
                     handler(Arg::OptValue(arg_spec.name, crate::unquote(value)));
                     self.skip_finish = arg_spec.break_parsing;
@@ -214,7 +238,12 @@ impl<'p> ParseState<'p> {
                 return Err(ArgError::UnexpectedOptValue);
             }
         } else if let Some(arg_spec) = self.negative_positional(arg) {
-            handler(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+            if arg_spec.multiple_values {
+                self.positional_count = Self::emit_multiple(arg_spec, self.positional_count, arg, true, handler)?;
+                if self.positional_count < arg_spec.min_values { return Ok(false); }
+            } else {
+                handler(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+            }
             self.skip_finish = arg_spec.break_parsing;
             return Ok(arg_spec.break_parsing);
         } else if let Some(short) = arg.strip_prefix('-') {
@@ -226,25 +255,76 @@ impl<'p> ParseState<'p> {
             let arg_spec = arg_specs.iter().find(|spec| spec.short == Some(short))
                 .ok_or(ArgError::UnknownOption)?;
             if arg_spec.is_opt_value() {
-                self.arg_spec_expected = Some(arg_spec);
+                if arg_spec.multiple_values {
+                    return Ok(self.continue_multiple_option(arg_spec, 0));
+                } else {
+                    self.arg_spec_expected = Some(arg_spec);
+                }
             } else {
                 handler(Arg::OptFlag(arg_spec.name));
                 self.skip_finish = arg_spec.break_parsing;
                 return Ok(arg_spec.break_parsing);
             }
-        } else if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec) {
+        } else if let Some(arg_spec) = self.next_positional() {
             let value = crate::unquote(arg);
             if arg_spec.as_sub_command {
                 handler(Arg::SubCommand(value));
                 return Ok(true);
             }
-            handler(Arg::Positional(arg_spec.name, value));
+            if arg_spec.multiple_values {
+                self.positional_count = Self::emit_multiple(arg_spec, self.positional_count, value, true, handler)?;
+                if self.positional_count < arg_spec.min_values { return Ok(false); }
+            } else {
+                handler(Arg::Positional(arg_spec.name, value));
+            }
             self.skip_finish = arg_spec.break_parsing;
             return Ok(arg_spec.break_parsing);
         } else {
             return Err(ArgError::UnexpectedOptValue);
         }
         Ok(false)
+    }
+
+    fn continue_multiple_option(&mut self, spec: &'static ArgSpec, count: usize) -> bool {
+        if spec.break_parsing && count >= spec.min_values {
+            self.skip_finish = true;
+            true
+        } else {
+            self.multiple_option = Some((spec, count));
+            false
+        }
+    }
+
+    fn next_positional(&mut self) -> Option<&'static ArgSpec> {
+        let current = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec);
+        let repeat = !current.is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
+        let previous = self.i_arg_spec;
+        let spec = self.parser.next_positional_arg_spec(&mut self.i_arg_spec, repeat)?;
+        if self.i_arg_spec != previous { self.positional_count = 0; }
+        Some(spec)
+    }
+
+    fn emit_multiple<'a>(spec: &ArgSpec, count: usize, value: &'a str, positional: bool,
+        handler: &mut impl FnMut(Arg<'a>)) -> Result<usize, ArgError>
+    {
+        let value = crate::unquote(value);
+        let added = spec.value_delimiter.map_or(1, |delimiter| value.split(delimiter).count());
+        if added > spec.max_values - count { return Err(ArgError::InvalidValueCount); }
+        if let Some(delimiter) = spec.value_delimiter {
+            for value in value.split(delimiter) {
+                handler(if positional { Arg::Positional(spec.name, value) } else { Arg::OptValue(spec.name, value) });
+            }
+        } else {
+            handler(if positional { Arg::Positional(spec.name, value) } else { Arg::OptValue(spec.name, value) });
+        }
+        Ok(count + added)
+    }
+
+    fn check_multiple_count(spec: &ArgSpec, count: usize, option: bool) -> Result<(), ArgError> {
+        if count < spec.min_values {
+            return Err(if option && count == 0 { ArgError::MissingOptValue } else { ArgError::InvalidValueCount });
+        }
+        Ok(())
     }
 
     fn negative_positional(&mut self, arg: &str) -> Option<&'static ArgSpec> {
@@ -258,21 +338,38 @@ impl<'p> ParseState<'p> {
             }
         }
         let mut next = self.i_arg_spec;
-        let spec = self.parser.next_positional_arg_spec(&mut next)?;
+        let current = self.parser.arg_parser_spec.arg_specs.get(next);
+        let repeat = !current.is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
+        let spec = self.parser.next_positional_arg_spec(&mut next, repeat)?;
         if !spec.allow_negative_values {
             return None;
         }
+        if self.i_arg_spec != next { self.positional_count = 0; }
         self.i_arg_spec = next;
         Some(spec)
     }
 
     fn finish(&mut self) -> Result<(), ArgError> {
         if self.skip_finish { return Ok(()); }
+        if let Some((spec, count)) = self.multiple_option.take() {
+            Self::check_multiple_count(spec, count, true)?;
+        }
         if self.arg_spec_expected.is_some() {
             return Err(ArgError::MissingOptValue);
         }
-        if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec) {
-            if arg_spec.is_required() { return Err(ArgError::MissingArgument); }
+        let mut repeat = true;
+        if let Some(spec) = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec) {
+            if spec.multiple_values && spec.is_positional() {
+                Self::check_multiple_count(spec, self.positional_count, false)?;
+                repeat = false;
+            }
+        }
+        if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec, repeat) {
+            if arg_spec.multiple_values {
+                Self::check_multiple_count(arg_spec, 0, false)?;
+            } else if arg_spec.is_required() {
+                return Err(ArgError::MissingArgument);
+            }
         }
         Ok(())
     }

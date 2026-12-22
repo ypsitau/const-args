@@ -19,3 +19,6 @@ embassy-futures = { workspace = true }
 embedded-io = { workspace = true }
 embedded-io-adapters = { workspace = true, optional = true }
 embedded-io-async = { workspace = true }
+
+[dev-dependencies]
+heapless = "0.8"

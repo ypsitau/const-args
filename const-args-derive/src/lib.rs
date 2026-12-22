@@ -41,6 +41,8 @@ struct Options {
     subcommand: bool,
     name: Option<String>,
     value_enum: bool,
+    num_args: Option<syn::Expr>,
+    value_delimiter: Option<char>,
 }
 
 enum DefaultValue {
@@ -241,6 +243,16 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate value_enum"));
                     }
                     opts.value_enum = true;
+                } else if meta.path.is_ident("num_args") {
+                    if opts.num_args.is_some() {
+                        return Err(meta.error("duplicate num_args"));
+                    }
+                    opts.num_args = Some(meta.value()?.parse()?);
+                } else if meta.path.is_ident("value_delimiter") {
+                    if opts.value_delimiter.is_some() {
+                        return Err(meta.error("duplicate value_delimiter"));
+                    }
+                    opts.value_delimiter = Some(meta.value()?.parse::<LitChar>()?.value());
                 } else {
                     return Err(meta.error("unsupported arg attribute"));
                 }
@@ -301,6 +313,52 @@ fn is_numeric(ty: &Type) -> bool {
     ].iter().any(|name| is_type(ty, name))
 }
 
+struct Collection<'a> {
+    ty: &'a Type,
+    capacity: Option<Tokens>,
+}
+
+fn collection(ty: &Type) -> syn::Result<Option<(&Type, Collection<'_>)>> {
+    if !is_type(ty, "Vec") { return Ok(None); }
+    let Type::Path(path) = ty else { unreachable!() };
+    let Some(segment) = path.path.segments.last() else { unreachable!() };
+    let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return Err(syn::Error::new_spanned(ty, "Vec requires an element type"));
+    };
+    let Some(GenericArgument::Type(inner)) = args.args.first() else {
+        return Err(syn::Error::new_spanned(ty, "Vec requires an element type"));
+    };
+    let capacity = match args.args.len() {
+        1 => None,
+        2 => {
+            let capacity = args.args.iter().nth(1).unwrap();
+            match capacity {
+                GenericArgument::Const(_) | GenericArgument::Type(_) => Some(quote!(#capacity)),
+                _ => return Err(syn::Error::new_spanned(capacity, "invalid Vec capacity")),
+            }
+        }
+        _ => return Err(syn::Error::new_spanned(ty, "Vec requires one type and an optional capacity")),
+    };
+    Ok(Some((inner, Collection { ty, capacity })))
+}
+
+fn num_args_bounds(expr: &syn::Expr) -> (Tokens, Tokens) {
+    if let syn::Expr::Range(range) = expr {
+        let min = range.start.as_ref().map_or_else(|| quote!(0usize), |value| quote!(#value));
+        let max = match (&range.end, &range.limits) {
+            (None, _) => quote!(usize::MAX),
+            (Some(end), syn::RangeLimits::Closed(_)) => quote!(#end),
+            (Some(end), syn::RangeLimits::HalfOpen(_)) => quote!({
+                assert!(#end > 0, "num_args range is empty");
+                #end - 1
+            }),
+        };
+        (min, max)
+    } else {
+        (quote!(#expr), quote!(#expr))
+    }
+}
+
 fn lifetime(input: &DeriveInput) -> syn::Result<(syn::Lifetime, bool)> {
     let mut found = None;
     for param in &input.generics.params {
@@ -348,6 +406,7 @@ struct FieldInfo<'a> {
     optional: bool,
     flag: bool,
     value_enum: bool,
+    collection: Option<Collection<'a>>,
     options: Options,
 }
 
@@ -382,9 +441,17 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 "command name is only supported on enum variants",
             ));
         }
-        let inner = option_inner(&field.ty).unwrap_or(&field.ty);
+        let value_type = option_inner(&field.ty).unwrap_or(&field.ty);
         let optional = option_inner(&field.ty).is_some();
-        let flag = is_type(inner, "bool") && !optional && !options.value_enum;
+        let collection = if options.subcommand { None } else { collection(value_type)? };
+        if optional && collection.is_some() {
+            return Err(syn::Error::new_spanned(field, "Option<Vec<...>> is not supported"));
+        }
+        let (inner, collection) = match collection {
+            Some((inner, collection)) => (inner, Some(collection)),
+            None => (value_type, None),
+        };
+        let flag = is_type(inner, "bool") && !optional && collection.is_none() && !options.value_enum;
         let value_enum = options.value_enum
             || (matches!(inner, Type::Path(_))
                 && !is_type(inner, "bool")
@@ -404,6 +471,8 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.long_help.is_some()
                 || options.value_name.is_some()
                 || options.value_enum
+                || options.num_args.is_some()
+                || options.value_delimiter.is_some()
             {
                 return Err(syn::Error::new_spanned(
                     field,
@@ -418,7 +487,8 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "subcommand field must be last",
                 ));
             }
-            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum {
+            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum
+                && !(collection.is_some() && is_type(inner, "bool")) {
                 return Err(syn::Error::new_spanned(
                     field,
                     "supported field types are bool, &str, String, numeric primitives, and ValueEnum types, optionally wrapped in Option",
@@ -430,6 +500,12 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "default_value is not supported on flags",
                 ));
             }
+            if collection.is_none() && (options.num_args.is_some() || options.value_delimiter.is_some()) {
+                return Err(syn::Error::new_spanned(field, "num_args and value_delimiter require a Vec field"));
+            }
+            if collection.is_some() && options.default_value.is_some() {
+                return Err(syn::Error::new_spanned(field, "defaults on Vec fields are not supported"));
+            }
         }
         result.push(FieldInfo {
             ident,
@@ -438,6 +514,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             optional,
             flag,
             value_enum,
+            collection,
             options,
         });
     }
@@ -461,6 +538,7 @@ fn body(
     let mut seen_shorts = std::collections::HashSet::new();
     let mut seen_longs = std::collections::HashSet::new();
     let mut optional_positional = false;
+    let mut multiple_positional = false;
 
     for f in &fields {
         let FieldInfo {
@@ -470,10 +548,14 @@ fn body(
             optional,
             flag,
             value_enum,
+            collection,
             options: opts,
             ..
         } = f;
         if opts.subcommand {
+            if multiple_positional {
+                return Err(syn::Error::new_spanned(ident, "a Vec positional argument must be last"));
+            }
             if optional_positional {
                 return Err(syn::Error::new_spanned(
                     ident,
@@ -548,6 +630,9 @@ fn body(
             ));
         }
         if !is_option {
+            if multiple_positional {
+                return Err(syn::Error::new_spanned(ident, "a Vec positional argument must be last"));
+            }
             if optional_positional && !*optional && opts.default_value.is_none() {
                 return Err(syn::Error::new_spanned(
                     ident,
@@ -555,6 +640,7 @@ fn body(
                 ));
             }
             optional_positional |= *optional || opts.default_value.is_some();
+            multiple_positional = collection.is_some();
         }
         let mut spec = if *flag {
             quote!(::const_args::ArgSpec::opt_flag(#name))
@@ -572,6 +658,22 @@ fn body(
         if !is_option && (*optional || opts.default_value.is_some()) {
             spec = quote!(#spec.optional());
         }
+        if let Some(collection) = collection {
+            let (min, max) = if let Some(expr) = &opts.num_args {
+                num_args_bounds(expr)
+            } else if let Some(capacity) = &collection.capacity {
+                (quote!(0usize), quote!(#capacity))
+            } else if is_option {
+                (quote!(1usize), quote!(usize::MAX))
+            } else {
+                (quote!(0usize), quote!(usize::MAX))
+            };
+            spec = quote!(#spec.num_args(#min, #max));
+            if !is_option { spec = quote!(#spec.zero_or_more()); }
+            if let Some(delimiter) = opts.value_delimiter {
+                spec = quote!(#spec.value_delimiter(#delimiter));
+            }
+        }
         if let Some(help) = &opts.help {
             spec = quote!(#spec.help(#help));
         }
@@ -587,7 +689,37 @@ fn body(
             spec = quote!(#spec.allow_negative_values());
         }
         specs.push(spec);
-        if *flag {
+        if let Some(collection) = collection {
+            let ty = collection.ty;
+            declarations.push(quote!(let mut #local: #ty = ::core::default::Default::default();));
+            let pattern = if is_option {
+                quote!(::const_args::Arg::OptValue(#name, value))
+            } else {
+                quote!(::const_args::Arg::Positional(#name, value))
+            };
+            let value = if *value_enum {
+                quote!(<#inner as ::const_args::ValueEnum>::from_value(value))
+            } else if is_numeric(inner) || is_type(inner, "bool") {
+                quote!(<#inner as ::core::str::FromStr>::from_str(value)
+                    .map_err(|_| ::const_args::ArgError::InvalidValue))
+            } else {
+                quote!(Ok(::core::convert::From::from(value)))
+            };
+            let push = if collection.capacity.is_some() {
+                quote!(if #local.push(value).is_err() {
+                    __const_args_error.get_or_insert(::const_args::ArgError::CapacityExceeded);
+                })
+            } else {
+                quote!(#local.push(value);)
+            };
+            arms.push(quote!(#pattern => {
+                match #value {
+                    Ok(value) => { #push }
+                    Err(error) => { __const_args_error.get_or_insert(error); }
+                }
+            }));
+            assignments.push(quote!(#ident: #local));
+        } else if *flag {
             declarations.push(quote!(let mut #local: ::core::option::Option<bool> = None;));
             arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
                 if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
@@ -865,6 +997,8 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.default_value.is_some()
             || opts.subcommand
             || opts.value_enum
+            || opts.num_args.is_some()
+            || opts.value_delimiter.is_some()
         {
             return Err(syn::Error::new_spanned(
                 variant,
@@ -1118,6 +1252,24 @@ mod tests {
             enum Commands { #[arg(default_value_t)] List }
         };
         assert!(expand_subcommand(&input).is_err());
+    }
+
+    #[test]
+    fn vector_attributes_reject_invalid_uses() {
+        for source in [
+            "struct Args { #[arg(num_args = 2)] value: u8 }",
+            "struct Args { #[arg(value_delimiter = ',')] value: String }",
+            "struct Args { #[arg(num_args = 1, num_args = 2)] values: Vec<u8> }",
+            "struct Args { #[arg(value_delimiter = ',', value_delimiter = ';')] values: Vec<u8> }",
+            "struct Args { #[arg(default_value = \"1\")] values: Vec<u8> }",
+            "struct Args { values: Option<Vec<u8>> }",
+            "struct Args { values: Vec<u8>, required: String }",
+            "struct Args { values: Vec<u8>, #[command(subcommand)] command: Command }",
+            "struct Args { #[arg(num_args = 2)] #[command(subcommand)] command: Command }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
     }
 
     #[test]

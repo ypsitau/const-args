@@ -25,4 +25,5 @@ mod derive {
     mod typed_defaults;
     mod value_enum_arguments;
     mod value_enum_defaults;
+    mod vector_arguments;
 }
