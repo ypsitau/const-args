@@ -37,6 +37,7 @@ pub struct ArgSpec {
     pub break_parsing: bool,
     pub as_sub_command: bool,
     pub allow_negative_values: bool,
+    pub possible_values: &'static [&'static str],
 }
 
 impl ArgSpec {
@@ -53,6 +54,7 @@ impl ArgSpec {
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
+            possible_values: &[],
         }
     }
 
@@ -69,6 +71,7 @@ impl ArgSpec {
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
+            possible_values: &[],
         }
     }
 
@@ -85,6 +88,7 @@ impl ArgSpec {
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
+            possible_values: &[],
         }
     }
 
@@ -101,6 +105,7 @@ impl ArgSpec {
             break_parsing: false,
             as_sub_command: true,
             allow_negative_values: false,
+            possible_values: &[],
         }
     }
 
@@ -162,6 +167,12 @@ impl ArgSpec {
     /// Accept negative-looking values for this positional argument or option.
     pub const fn allow_negative_values(mut self) -> Self {
         self.allow_negative_values = true;
+        self
+    }
+
+    /// Sets the values displayed in help for this argument.
+    pub const fn possible_values(mut self, values: &'static [&'static str]) -> Self {
+        self.possible_values = values;
         self
     }
 
@@ -373,6 +384,10 @@ pub trait ArgPrinter {
             if !arg_spec.help.is_empty() {
                 self.text(arg_spec.help).await?;
             }
+            if !arg_spec.possible_values.is_empty() {
+                if !arg_spec.help.is_empty() { self.text("  ").await?; }
+                self.arg_spec_possible_values(arg_spec).await?;
+            }
             Ok(())
         }
     }
@@ -407,11 +422,26 @@ pub trait ArgPrinter {
             } else {
                 2 + max_value_name_len + 1
             };
-            if !arg_spec.help.is_empty() {
+            if !arg_spec.help.is_empty() || !arg_spec.possible_values.is_empty() {
                 self.padding(padding_len + 2).await?;
                 self.text(arg_spec.help).await?;
             }
+            if !arg_spec.possible_values.is_empty() {
+                if !arg_spec.help.is_empty() { self.text("  ").await?; }
+                self.arg_spec_possible_values(arg_spec).await?;
+            }
             Ok(())
+        }
+    }
+
+    fn arg_spec_possible_values(&mut self, arg_spec: &ArgSpec) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.text("[possible values: ").await?;
+            for (index, value) in arg_spec.possible_values.iter().enumerate() {
+                if index > 0 { self.text(", ").await?; }
+                self.text(value).await?;
+            }
+            self.text("]").await
         }
     }
 

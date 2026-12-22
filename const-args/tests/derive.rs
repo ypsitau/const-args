@@ -4,7 +4,7 @@
 extern crate alloc;
 
 use alloc::{string::String, vec};
-use const_args::{ArgError, Parser, Subcommand};
+use const_args::{ArgError, Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, PartialEq, Parser)]
 #[command(name = "cli", version = "1.0", author = "Author")]
@@ -79,6 +79,7 @@ struct OwnedNested {
     command: OwnedOuter,
 }
 
+#[cfg(feature = "std")]
 #[derive(Debug, PartialEq, Parser)]
 struct DocHelp<'a> {
     /// Enables detailed output.
@@ -165,6 +166,109 @@ struct NumericAndDigitOption {
     value: i32,
 }
 
+#[derive(Debug, PartialEq, ValueEnum)]
+enum Mode {
+    Fast,
+    SafeMode,
+    #[value(name = "custom")]
+    CustomMode,
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct EnumArgs {
+    /// Select a mode.
+    #[arg(value_enum)]
+    mode: Mode,
+    #[arg(long, value_enum)]
+    other: Option<Mode>,
+    #[arg(long, value_enum, default_value = "safe-mode")]
+    fallback: Mode,
+    #[command(subcommand)]
+    command: Option<EnumCommand>,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum EnumCommand {
+    Set {
+        #[arg(value_enum)]
+        mode: Mode,
+    },
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct InvalidEnumDefault {
+    #[arg(long, value_enum, default_value = "invalid")]
+    mode: Option<Mode>,
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct BorrowedEnum<'a> {
+    name: &'a str,
+    #[arg(long, value_enum)]
+    mode: Mode,
+}
+
+#[test]
+fn value_enums_parse_including_owned_and_subcommand_values() {
+    let input = ["app", "fast", "--other=custom", "set", "safe-mode"];
+    let expected = EnumArgs {
+        mode: Mode::Fast,
+        other: Some(Mode::CustomMode),
+        fallback: Mode::SafeMode,
+        command: Some(EnumCommand::Set { mode: Mode::SafeMode }),
+    };
+    assert_eq!(EnumArgs::try_parse_from(input).unwrap(), expected);
+    assert_eq!(
+        EnumArgs::try_parse_owned_from(input.into_iter().map(String::from)).unwrap(),
+        expected
+    );
+    assert_eq!(<Mode as ValueEnum>::POSSIBLE_VALUES, ["fast", "safe-mode", "custom"]);
+    assert_eq!(Mode::from_value("custom"), Ok(Mode::CustomMode));
+    assert_eq!(Mode::from_value("custom-mode"), Err(ArgError::InvalidValue));
+    assert_eq!(EnumArgs::try_parse_from(["app", "fast"]).unwrap().other, None);
+    assert_eq!(EnumArgs::try_parse_from(["app", "fast", "--fallback", "custom"]).unwrap().fallback, Mode::CustomMode);
+    assert_eq!(
+        BorrowedEnum::try_parse_from(["app", "item", "--mode", "fast"]).unwrap(),
+        BorrowedEnum { name: "item", mode: Mode::Fast }
+    );
+}
+
+#[test]
+fn value_enums_reject_unknown_values_and_invalid_defaults() {
+    for args in [
+        &["app", "FAST"][..],
+        &["app", "custom-mode"][..],
+        &["app", "fast", "--other", "unknown"][..],
+        &["app", "fast", "set", "unknown"][..],
+    ] {
+        assert_eq!(EnumArgs::try_parse_from(args.iter().copied()), Err(ArgError::InvalidValue));
+    }
+    assert_eq!(EnumArgs::try_parse_from(["app"]), Err(ArgError::MissingArgument));
+    assert_eq!(
+        EnumArgs::try_parse_from(["app", "fast", "--other", "fast", "--other", "custom"]),
+        Err(ArgError::DuplicateArgument)
+    );
+    assert_eq!(InvalidEnumDefault::try_parse_from(["app"]), Err(ArgError::InvalidValue));
+    assert_eq!(
+        InvalidEnumDefault::try_parse_from(["app", "--mode", "fast"]).unwrap().mode,
+        Some(Mode::Fast)
+    );
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn value_enum_help_lists_possible_values() {
+    let mut output = alloc::vec::Vec::new();
+    EnumArgs::command().print_help_std(&mut output).unwrap();
+    let help = core::str::from_utf8(&output).unwrap();
+    assert!(help.contains("Select a mode.  [possible values: fast, safe-mode, custom]"));
+    assert_eq!(help.matches("[possible values: fast, safe-mode, custom]").count(), 3);
+
+    output.clear();
+    EnumCommand::command_for("set").unwrap().print_help_std(&mut output).unwrap();
+    assert!(core::str::from_utf8(&output).unwrap().contains("[possible values: fast, safe-mode, custom]"));
+}
+
 #[test]
 fn numeric_values_defaults_and_subcommands() {
     let expected = Numeric {
@@ -239,12 +343,14 @@ fn all_numeric_primitives_are_supported() {
     });
 }
 
+#[cfg(feature = "std")]
 #[derive(Parser)]
 #[command(name = "", version = "")]
 struct EmptyCommandName {
     flag: bool,
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn parser_help_uses_cargo_name_unless_explicitly_set() {
     let mut output = alloc::vec::Vec::new();
@@ -414,6 +520,7 @@ fn generated_command_exposes_specs() {
     assert!(found);
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn field_doc_comments_supply_help_text() {
     let mut output = alloc::vec::Vec::new();

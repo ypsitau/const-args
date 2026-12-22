@@ -22,6 +22,14 @@ pub fn derive_subcommand(input: TokenStream) -> TokenStream {
         .into()
 }
 
+#[proc_macro_derive(ValueEnum, attributes(value))]
+pub fn derive_value_enum(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expand_value_enum(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[derive(Default)]
 struct Options {
     short: Option<char>,
@@ -32,6 +40,7 @@ struct Options {
     default_value: Option<String>,
     subcommand: bool,
     name: Option<String>,
+    value_enum: bool,
 }
 
 #[derive(Default)]
@@ -212,6 +221,11 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate default_value"));
                     }
                     opts.default_value = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("value_enum") {
+                    if opts.value_enum {
+                        return Err(meta.error("duplicate value_enum"));
+                    }
+                    opts.value_enum = true;
                 } else {
                     return Err(meta.error("unsupported arg attribute"));
                 }
@@ -354,7 +368,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
         }
         let inner = option_inner(&field.ty).unwrap_or(&field.ty);
         let optional = option_inner(&field.ty).is_some();
-        let flag = is_type(inner, "bool") && !optional;
+        let flag = is_type(inner, "bool") && !optional && !options.value_enum;
         if options.subcommand {
             if has_subcommand {
                 return Err(syn::Error::new_spanned(
@@ -368,6 +382,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.help.is_some()
                 || options.long_help.is_some()
                 || options.value_name.is_some()
+                || options.value_enum
             {
                 return Err(syn::Error::new_spanned(
                     field,
@@ -382,10 +397,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "subcommand field must be last",
                 ));
             }
-            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) {
+            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !options.value_enum {
                 return Err(syn::Error::new_spanned(
                     field,
-                    "supported field types are bool, &str, String, numeric primitives, and Option of a value type",
+                    "supported field types are bool, &str, String, numeric primitives, and #[arg(value_enum)] types, optionally wrapped in Option",
                 ));
             }
             if flag && options.default_value.is_some() {
@@ -543,7 +558,9 @@ fn body(
         if let Some(value_name) = &opts.value_name {
             spec = quote!(#spec.value_name(#value_name));
         }
-        if is_numeric(inner) {
+        if opts.value_enum {
+            spec = quote!(#spec.possible_values(<#inner as ::const_args::ValueEnum>::POSSIBLE_VALUES));
+        } else if is_numeric(inner) {
             spec = quote!(#spec.allow_negative_values());
         }
         specs.push(spec);
@@ -561,8 +578,15 @@ fn body(
             } else {
                 quote!(::const_args::Arg::Positional(#name, value))
             };
-            let convert = if is_numeric(inner) {
-                quote!(match <#inner as ::core::str::FromStr>::from_str(value) {
+            let parse_value = if opts.value_enum {
+                Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)))
+            } else if is_numeric(inner) {
+                Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)))
+            } else {
+                None
+            };
+            let convert = if let Some(parse_value) = parse_value {
+                quote!(match #parse_value {
                     Ok(value) => Some(value),
                     Err(_) => {
                         __const_args_error.get_or_insert(::const_args::ArgError::InvalidValue);
@@ -579,7 +603,9 @@ fn body(
             let default = opts
                 .default_value
                 .as_ref()
-                .map(|value| if is_numeric(inner) {
+                .map(|value| if opts.value_enum {
+                    quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
+                } else if is_numeric(inner) {
                     quote!(<#inner as ::core::str::FromStr>::from_str(#value)
                         .map_err(|_| ::const_args::ArgError::InvalidValue)?)
                 } else {
@@ -700,6 +726,63 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     })
 }
 
+fn expand_value_enum(input: &DeriveInput) -> syn::Result<Tokens> {
+    let Data::Enum(data) = &input.data else {
+        return Err(syn::Error::new_spanned(input, "ValueEnum can only be derived for an enum"));
+    };
+    if !input.generics.params.is_empty() || input.generics.where_clause.is_some() {
+        return Err(syn::Error::new_spanned(&input.generics, "generic ValueEnum types are not supported"));
+    }
+    if let Some(attr) = input.attrs.iter().find(|attr| attr.path().is_ident("value")) {
+        return Err(syn::Error::new_spanned(attr, "value attributes are only supported on variants"));
+    }
+    if data.variants.is_empty() {
+        return Err(syn::Error::new_spanned(input, "ValueEnum requires at least one variant"));
+    }
+
+    let mut seen_names = std::collections::HashSet::new();
+    let mut names = Vec::new();
+    let mut matches = Vec::new();
+    for variant in &data.variants {
+        if !matches!(variant.fields, Fields::Unit) {
+            return Err(syn::Error::new_spanned(variant, "ValueEnum variants must be unit variants"));
+        }
+        let mut name = None;
+        for attr in variant.attrs.iter().filter(|attr| attr.path().is_ident("value")) {
+            attr.parse_nested_meta(|meta| {
+                if !meta.path.is_ident("name") {
+                    return Err(meta.error("unsupported value attribute"));
+                }
+                if name.is_some() {
+                    return Err(meta.error("duplicate name"));
+                }
+                name = Some(meta.value()?.parse::<LitStr>()?.value());
+                Ok(())
+            })?;
+        }
+        let name = name.unwrap_or_else(|| kebab(&variant.ident.to_string()));
+        if name.is_empty() || !seen_names.insert(name.clone()) {
+            return Err(syn::Error::new_spanned(variant, "empty or duplicate value name"));
+        }
+        let ident = &variant.ident;
+        matches.push(quote!(#name => Ok(Self::#ident)));
+        names.push(name);
+    }
+    let ident = &input.ident;
+    Ok(quote! {
+        impl ::const_args::ValueEnum for #ident {
+            const POSSIBLE_VALUES: &'static [&'static str] = &[#(#names),*];
+
+            fn from_value(value: &str) -> Result<Self, ::const_args::ArgError> {
+                match value {
+                    #(#matches,)*
+                    _ => Err(::const_args::ArgError::InvalidValue),
+                }
+            }
+        }
+    })
+}
+
 fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     for attr in &input.attrs {
         if attr.path().is_ident("arg") || attr.path().is_ident("command") {
@@ -733,6 +816,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.value_name.is_some()
             || opts.default_value.is_some()
             || opts.subcommand
+            || opts.value_enum
         {
             return Err(syn::Error::new_spanned(
                 variant,
@@ -966,6 +1050,27 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn value_enum_rejects_unsupported_and_ambiguous_definitions() {
+        for source in [
+            "struct Mode {}",
+            "enum Mode {}",
+            "enum Mode { Value(u8) }",
+            "enum Mode { Value { inner: u8 } }",
+            "enum Mode { SafeMode, Safe_Mode }",
+            "enum Mode { #[value(name = \"\")] Value }",
+            "enum Mode { #[value(name = \"same\")] One, #[value(name = \"same\")] Two }",
+            "enum Mode { #[value(name = \"one\", name = \"two\")] Value }",
+            "enum Mode { #[value(skip)] Value }",
+            "#[value(name = \"mode\")] enum Mode { Value }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_value_enum(&input).is_err(), "{source}");
+        }
+        let input: DeriveInput = syn::parse_str("struct Args { #[arg(value_enum, value_enum)] value: Mode }").unwrap();
+        assert!(expand_parser(&input).is_err());
     }
 
     #[test]

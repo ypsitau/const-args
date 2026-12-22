@@ -75,7 +75,8 @@ allocate when their values are copied. For an owned output type,
 
 Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
 `u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
-`Option` of a string or numeric type. Value fields without `short` or `long`
+`Option` of a string or numeric type. Fields marked `#[arg(value_enum)]` also
+accept a `ValueEnum` type or an `Option` of one. Value fields without `short` or `long`
 are positional; otherwise they are options. A boolean is a flag, with a long
 name inferred from the field name unless a short or long name is specified.
 Value fields are required unless wrapped in `Option` or given a default.
@@ -92,6 +93,37 @@ comments supply `help` and `long_help` when the corresponding attributes are
 absent. For multiple lines, `help` uses the first non-empty line if the next
 line is blank; otherwise it uses the full comment. `long_help` uses the full
 comment, preserving line breaks and excluding leading and trailing blank lines.
+
+Derive `ValueEnum` for an enum of unit variants and mark its argument field:
+
+```rust
+use const_args::{Parser, ValueEnum};
+
+#[derive(Debug, ValueEnum)]
+enum Mode {
+    Fast,
+    SafeMode,
+    #[value(name = "custom")]
+    CustomMode,
+}
+
+#[derive(Parser)]
+struct Cli {
+    #[arg(long, value_enum, default_value = "safe-mode")]
+    mode: Mode,
+}
+
+let args = Cli::try_parse_from(["app", "--mode", "fast"])?;
+# Ok::<(), const_args::ArgError>(())
+```
+
+Variant names default to kebab-case; `#[value(name = "...")]` overrides a name.
+Names must be nonempty and unique. Matching is case-sensitive, and invalid
+values or defaults return `ArgError::InvalidValue`. The generated help lists
+possible values. `ValueEnum::POSSIBLE_VALUES` and `ValueEnum::from_value` are
+also available directly. Generic enums and variants with fields are unsupported.
+Names starting with `-` cannot be positional arguments; pass them as option
+values using `--option=value`.
 
 Mark one final field with `#[command(subcommand)]`; it must have a type deriving
 `Subcommand` or `Option` of that type. Enum variants can be unit variants or
@@ -113,7 +145,8 @@ corresponding attributes are absent, using the same rules as field `help` and
 `long_help`. The descriptions are not currently printed by the parser.
 
 This is a subset of clap, not a compatibility implementation. Repeated
-arguments, type conversion beyond strings and numeric primitives, tuple variants, multiple lifetimes
+arguments, type conversion beyond strings, numeric primitives, and `ValueEnum`
+types, tuple variants, multiple lifetimes
 and generic types are not yet supported. `try_parse_owned_from` is not
 available when the output contains borrowed fields. The macro currently expects
 the dependency to be named `const_args` in the consuming crate. The special
