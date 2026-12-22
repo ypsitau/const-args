@@ -443,7 +443,7 @@ mod tests {
 
         arg_parser.print_help_std(&mut output).unwrap();
 
-        assert_eq!(output, b"     --flag\n");
+        assert_eq!(output, b"Options:\n       --flag\n");
     }
 
     #[cfg(feature = "std")]
@@ -457,6 +457,6 @@ mod tests {
         let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
         let mut output = std::vec::Vec::new();
         parser.print_help_std(&mut output).unwrap();
-        assert_eq!(output, "-\u{1f980}, --flag   Flag\n     --plain\n".as_bytes());
+        assert_eq!(output, "Options:\n  -\u{1f980}, --flag      Flag\n       --plain\n".as_bytes());
     }
 }

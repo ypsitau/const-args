@@ -250,11 +250,11 @@ fn parser_help_uses_cargo_name_unless_explicitly_set() {
     let mut output = alloc::vec::Vec::new();
     UnicodeShort::command().print_help_std(&mut output).unwrap();
     let help = core::str::from_utf8(&output).unwrap();
-    assert!(help.contains(alloc::format!("  {} [OPTIONS]", env!("CARGO_PKG_NAME")).as_str()));
+    assert!(help.contains(alloc::format!("Usage: {} [OPTIONS]", env!("CARGO_PKG_NAME")).as_str()));
 
     output.clear();
     Cli::command().print_help_std(&mut output).unwrap();
-    assert!(core::str::from_utf8(&output).unwrap().contains("  cli [OPTIONS]"));
+    assert!(core::str::from_utf8(&output).unwrap().contains("Usage: cli [OPTIONS]"));
 
     output.clear();
     EmptyCommandName::command().print_help_std(&mut output).unwrap();
@@ -423,8 +423,36 @@ fn field_doc_comments_supply_help_text() {
     assert!(output.contains("Enables detailed output."));
     assert!(output.contains("This additional detail is not included in help."));
     assert!(output.contains("Further details follow."));
-    assert!(output.contains("Explicit long help."));
-    assert!(output.contains("Uses an existing path."));
+    assert!(output.contains("Explicit help takes precedence."));
+    assert!(!output.contains("Explicit long help."));
+    assert!(!output.contains("Uses an existing path."));
+
+    struct LongHelpPrinter(String);
+
+    impl const_args::ArgPrinter for LongHelpPrinter {
+        type Error = core::convert::Infallible;
+
+        async fn text(&mut self, text: &str) -> Result<(), Self::Error> {
+            self.0.push_str(text);
+            Ok(())
+        }
+
+        async fn arg_spec_option(
+            &mut self,
+            spec: &const_args::ArgSpec,
+            _value_name_default: &str,
+            _max_long_len: usize,
+            _max_value_name_len: usize,
+        ) -> Result<(), Self::Error> {
+            self.0.push_str(spec.long_help);
+            Ok(())
+        }
+    }
+
+    let mut printer = LongHelpPrinter(String::new());
+    DocHelp::command().emit_help_blocking(&mut printer).unwrap();
+    assert!(printer.0.contains("Explicit long help."));
+    assert!(printer.0.contains("Uses an existing path."));
 }
 
 #[test]
