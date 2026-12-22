@@ -37,10 +37,15 @@ struct Options {
     help: Option<String>,
     long_help: Option<String>,
     value_name: Option<String>,
-    default_value: Option<String>,
+    default_value: Option<DefaultValue>,
     subcommand: bool,
     name: Option<String>,
     value_enum: bool,
+}
+
+enum DefaultValue {
+    String(String),
+    Typed(Option<syn::Expr>),
 }
 
 #[derive(Default)]
@@ -218,9 +223,19 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                     opts.value_name = Some(meta.value()?.parse::<LitStr>()?.value());
                 } else if meta.path.is_ident("default_value") {
                     if opts.default_value.is_some() {
-                        return Err(meta.error("duplicate default_value"));
+                        return Err(meta.error("duplicate default value"));
                     }
-                    opts.default_value = Some(meta.value()?.parse::<LitStr>()?.value());
+                    opts.default_value = Some(DefaultValue::String(meta.value()?.parse::<LitStr>()?.value()));
+                } else if meta.path.is_ident("default_value_t") {
+                    if opts.default_value.is_some() {
+                        return Err(meta.error("duplicate default value"));
+                    }
+                    let value = if meta.input.peek(syn::Token![=]) {
+                        Some(meta.value()?.parse::<syn::Expr>()?)
+                    } else {
+                        None
+                    };
+                    opts.default_value = Some(DefaultValue::Typed(value));
                 } else if meta.path.is_ident("value_enum") {
                     if opts.value_enum {
                         return Err(meta.error("duplicate value_enum"));
@@ -409,7 +424,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "supported field types are bool, &str, String, numeric primitives, and ValueEnum types, optionally wrapped in Option",
                 ));
             }
-            if flag && options.default_value.is_some() {
+            if flag && matches!(&options.default_value, Some(DefaultValue::String(_))) {
                 return Err(syn::Error::new_spanned(
                     field,
                     "default_value is not supported on flags",
@@ -573,12 +588,20 @@ fn body(
         }
         specs.push(spec);
         if *flag {
-            declarations.push(quote!(let mut #local = false;));
+            declarations.push(quote!(let mut #local: ::core::option::Option<bool> = None;));
             arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
-                if #local { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
-                #local = true;
+                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
+                #local = Some(true);
             }));
-            assignments.push(quote!(#ident: #local));
+            let default = match &opts.default_value {
+                Some(DefaultValue::Typed(Some(expr))) => quote!(#expr),
+                Some(DefaultValue::Typed(None)) => quote!(<bool as ::core::default::Default>::default()),
+                _ => quote!(false),
+            };
+            assignments.push(quote!(#ident: match #local {
+                Some(value) => value,
+                None => { let value: bool = #default; value },
+            }));
         } else {
             declarations.push(quote!(let mut #local: ::core::option::Option<#inner> = None;));
             let pattern = if is_option {
@@ -608,17 +631,34 @@ fn body(
                 if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
                 #local = #convert;
             }));
-            let default = opts
-                .default_value
-                .as_ref()
-                .map(|value| if *value_enum {
+            let default = match &opts.default_value {
+                Some(DefaultValue::String(value)) => Some(if *value_enum {
                     quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
                 } else if is_numeric(inner) {
                     quote!(<#inner as ::core::str::FromStr>::from_str(#value)
                         .map_err(|_| ::const_args::ArgError::InvalidValue)?)
                 } else {
                     quote!(::core::convert::From::from(#value))
-                });
+                }),
+                _ => None,
+            };
+            if let Some(DefaultValue::Typed(expr)) = &opts.default_value {
+                let ty = if *optional {
+                    quote!(::core::option::Option<#inner>)
+                } else {
+                    quote!(#inner)
+                };
+                let default = match expr {
+                    Some(expr) => quote!(#expr),
+                    None => quote!(<#ty as ::core::default::Default>::default()),
+                };
+                let present = if *optional { quote!(Some(value)) } else { quote!(value) };
+                assignments.push(quote!(#ident: match #local {
+                    Some(value) => #present,
+                    None => { let value: #ty = #default; value },
+                }));
+                continue;
+            }
             if *optional {
                 if let Some(default) = default {
                     assignments.push(quote!(#ident: Some(match #local {
@@ -1058,6 +1098,26 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn typed_defaults_reject_duplicates_conflicts_and_invalid_placements() {
+        for source in [
+            "struct Args { #[arg(default_value_t, default_value_t = 1)] value: u8 }",
+            "struct Args { #[arg(default_value = \"1\", default_value_t = 1)] value: u8 }",
+            "struct Args { #[arg(default_value_t = 1, default_value = \"1\")] value: u8 }",
+            "struct Args { #[arg(default_value_t =)] value: u8 }",
+            "struct Args { #[arg(default_value_t)] #[command(subcommand)] command: Command }",
+            "struct Args { #[arg(default_value_t)] optional: u8, required: u8 }",
+            "struct Args { #[arg(default_value_t)] optional: u8, #[command(subcommand)] command: Command }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+        let input: DeriveInput = syn::parse_quote! {
+            enum Commands { #[arg(default_value_t)] List }
+        };
+        assert!(expand_subcommand(&input).is_err());
     }
 
     #[test]

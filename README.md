@@ -126,10 +126,39 @@ supports:
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option. |
 | `default_value = "..."` | Set the string default for an absent value; not supported for boolean flags. |
+| `default_value_t = expression` | Set a typed default for an absent argument. |
+| `default_value_t` | Use the field type's `Default::default()` for an absent argument. |
 | `value_enum` | Explicitly parse the field as a `ValueEnum`. |
 
 Short options use one character; the manual API sets them with `.short('x')`.
 The default help printer displays `help`, not field `long_help`.
+
+Typed defaults make positional arguments optional and also work with flags,
+`ValueEnum` fields, and argument fields in subcommand variants. For an
+`Option<T>` field, the expression has type `Option<T>`; bare `default_value_t`
+defaults to `None`.
+`default_value` and `default_value_t` cannot be used together.
+
+```rust
+use const_args::Parser;
+
+#[derive(Parser)]
+struct Cli {
+    #[arg(long, default_value_t = 3)]
+    retries: u32,
+    #[arg(long, default_value_t)]
+    delay: u64,
+}
+
+let args = Cli::try_parse_from(["app"])?;
+assert_eq!((args.retries, args.delay), (3, 0));
+# Ok::<(), const_args::ArgError>(())
+```
+
+Unlike clap, typed defaults are applied directly rather than converted to text
+and parsed again. They do not require `Display`, are evaluated each time an
+argument is absent, and are not displayed in help. This preserves `no_std` and
+allocation-free parsing.
 
 The remaining `#[command(...)]` attributes are:
 
