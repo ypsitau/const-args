@@ -659,7 +659,7 @@ fn body(
             spec = quote!(#spec.optional());
         }
         if let Some(collection) = collection {
-            let (min, max) = if let Some(expr) = &opts.num_args {
+            let (min, mut max) = if let Some(expr) = &opts.num_args {
                 num_args_bounds(expr)
             } else if let Some(capacity) = &collection.capacity {
                 (quote!(0usize), quote!(#capacity))
@@ -668,6 +668,13 @@ fn body(
             } else {
                 (quote!(0usize), quote!(usize::MAX))
             };
+            if let (Some(capacity), Some(_)) = (&collection.capacity, &opts.num_args) {
+                max = quote!({
+                    let max: usize = #max;
+                    assert!(max <= #capacity, "num_args maximum exceeds Vec capacity");
+                    max
+                });
+            }
             spec = quote!(#spec.num_args(#min, #max));
             if !is_option { spec = quote!(#spec.zero_or_more()); }
             if let Some(delimiter) = opts.value_delimiter {

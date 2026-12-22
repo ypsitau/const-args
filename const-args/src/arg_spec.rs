@@ -197,6 +197,54 @@ impl ArgSpec {
     }
 
     /// Sets the minimum and maximum number of values accepted per occurrence.
+    ///
+    /// With `Parser` derive, an explicit `num_args` on a fixed-capacity `Vec`
+    /// must not permit more values per occurrence than its capacity.
+    #[cfg_attr(feature = "derive", doc = r#"
+```compile_fail
+use const_args::Parser;
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long, num_args = 3)]
+    values: heapless::Vec<u8, 2>,
+}
+```
+
+```compile_fail
+use const_args::Parser;
+
+const CAPACITY: usize = 2;
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long, num_args = 0..(CAPACITY + 2))]
+    values: heapless::Vec<u8, CAPACITY>,
+}
+```
+
+```compile_fail
+use const_args::Subcommand;
+
+#[derive(Subcommand)]
+enum Command {
+    Run {
+        #[arg(long, num_args = 1..=3)]
+        values: heapless::Vec<u8, 2>,
+    },
+}
+```
+
+```compile_fail
+use const_args::Parser;
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long, num_args = 1..)]
+    values: heapless::Vec<u8, 2>,
+}
+```
+"#)]
     pub const fn num_args(mut self, min: usize, max: usize) -> Self {
         assert!(min <= max, "num_args minimum exceeds maximum");
         if matches!(self.arg_type, ArgType::Positional) {

@@ -186,8 +186,10 @@ applies separately to each option occurrence. Repeated options append their
 values. An absent `Vec` field is empty. By default, a `Vec<T>` option accepts
 one or more values per occurrence, and a positional `Vec<T>` accepts any
 number. A `heapless::Vec<T, N>` accepts zero to `N` values per occurrence by
-default; its total capacity remains `N`, even with an explicit `num_args`.
-Too few or too many values return an error, as does exceeding heapless capacity.
+default. An explicit `num_args` must have a maximum of at most `N`; an
+unbounded range or a larger maximum is a compile-time error. Its total capacity
+remains `N` across repeated occurrences. Too few or too many values return an
+error, as does exceeding heapless capacity.
 
 Value-taking options consume values until another option or their maximum is
 reached. A positional `Vec` must be the final positional field and cannot
