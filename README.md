@@ -126,6 +126,7 @@ supports:
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option. |
+| `value_names = ["...", "..."]` | Set value placeholders and infer the number of values. |
 | `default_value = "..."` | Set the string default for an absent value; not supported for boolean flags. |
 | `default_value_t = expression` | Set a typed default for an absent argument. |
 | `default_value_t` | Use the field type's `Default::default()` for an absent argument. |
@@ -190,6 +191,12 @@ default. An explicit `num_args` must have a maximum of at most `N`; an
 unbounded range or a larger maximum is a compile-time error. Its total capacity
 remains `N` across repeated occurrences. Too few or too many values return an
 error, as does exceeding heapless capacity.
+
+`value_names = ["FIRST", "SECOND"]` displays separate value placeholders and
+defaults to exactly one value per name. An explicit `num_args` overrides that
+count. Names must be nonempty string literals; multiple names require a `Vec`
+field, and `value_names` cannot be combined with `value_name`. For a
+`heapless::Vec`, the inferred count must also fit its capacity.
 
 Value-taking options consume values until another option or their maximum is
 reached. A positional `Vec` must be the final positional field and cannot

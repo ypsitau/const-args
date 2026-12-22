@@ -37,6 +37,7 @@ struct Options {
     help: Option<String>,
     long_help: Option<String>,
     value_name: Option<String>,
+    value_names: Option<Vec<String>>,
     default_value: Option<DefaultValue>,
     subcommand: bool,
     name: Option<String>,
@@ -223,6 +224,25 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate value_name"));
                     }
                     opts.value_name = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("value_names") {
+                    if opts.value_names.is_some() {
+                        return Err(meta.error("duplicate value_names"));
+                    }
+                    let array: syn::ExprArray = meta.value()?.parse()?;
+                    if array.elems.is_empty() {
+                        return Err(syn::Error::new_spanned(array, "value_names must not be empty"));
+                    }
+                    let mut names = Vec::new();
+                    for expr in array.elems {
+                        let syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(name), .. }) = &expr else {
+                            return Err(syn::Error::new_spanned(expr, "value_names must contain string literals"));
+                        };
+                        if name.value().is_empty() {
+                            return Err(syn::Error::new_spanned(name, "value names must not be empty"));
+                        }
+                        names.push(name.value());
+                    }
+                    opts.value_names = Some(names);
                 } else if meta.path.is_ident("default_value") {
                     if opts.default_value.is_some() {
                         return Err(meta.error("duplicate default value"));
@@ -470,6 +490,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.help.is_some()
                 || options.long_help.is_some()
                 || options.value_name.is_some()
+                || options.value_names.is_some()
                 || options.value_enum
                 || options.num_args.is_some()
                 || options.value_delimiter.is_some()
@@ -499,6 +520,14 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     field,
                     "default_value is not supported on flags",
                 ));
+            }
+            if options.value_name.is_some() && options.value_names.is_some() {
+                return Err(syn::Error::new_spanned(field, "value_name and value_names cannot be used together"));
+            }
+            if let Some(names) = &options.value_names {
+                if flag || (collection.is_none() && names.len() > 1) {
+                    return Err(syn::Error::new_spanned(field, "multiple value names require a Vec field, and flags cannot have value names"));
+                }
             }
             if collection.is_none() && (options.num_args.is_some() || options.value_delimiter.is_some()) {
                 return Err(syn::Error::new_spanned(field, "num_args and value_delimiter require a Vec field"));
@@ -661,6 +690,9 @@ fn body(
         if let Some(collection) = collection {
             let (min, mut max) = if let Some(expr) = &opts.num_args {
                 num_args_bounds(expr)
+            } else if let Some(names) = &opts.value_names {
+                let count = names.len();
+                (quote!(#count), quote!(#count))
             } else if let Some(capacity) = &collection.capacity {
                 (quote!(0usize), quote!(#capacity))
             } else if is_option {
@@ -668,12 +700,14 @@ fn body(
             } else {
                 (quote!(0usize), quote!(usize::MAX))
             };
-            if let (Some(capacity), Some(_)) = (&collection.capacity, &opts.num_args) {
-                max = quote!({
-                    let max: usize = #max;
-                    assert!(max <= #capacity, "num_args maximum exceeds Vec capacity");
-                    max
-                });
+            if opts.num_args.is_some() || opts.value_names.is_some() {
+                if let Some(capacity) = &collection.capacity {
+                    max = quote!({
+                        let max: usize = #max;
+                        assert!(max <= #capacity, "num_args maximum exceeds Vec capacity");
+                        max
+                    });
+                }
             }
             spec = quote!(#spec.num_args(#min, #max));
             if !is_option { spec = quote!(#spec.zero_or_more()); }
@@ -689,6 +723,9 @@ fn body(
         }
         if let Some(value_name) = &opts.value_name {
             spec = quote!(#spec.value_name(#value_name));
+        }
+        if let Some(value_names) = &opts.value_names {
+            spec = quote!(#spec.value_names(&[#(#value_names),*]));
         }
         if *value_enum {
             spec = quote!(#spec.possible_values(<#inner as ::const_args::ValueEnum>::POSSIBLE_VALUES));
@@ -1001,6 +1038,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.help.is_some()
             || opts.long_help.is_some()
             || opts.value_name.is_some()
+            || opts.value_names.is_some()
             || opts.default_value.is_some()
             || opts.subcommand
             || opts.value_enum
@@ -1277,6 +1315,27 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn value_names_reject_invalid_uses() {
+        for source in [
+            "struct Args { #[arg(value_names = [])] values: Vec<u8> }",
+            "struct Args { #[arg(value_names = [\"\"])] values: Vec<u8> }",
+            "struct Args { #[arg(value_names = [1])] values: Vec<u8> }",
+            "struct Args { #[arg(value_names = [\"A\"], value_names = [\"B\"])] values: Vec<u8> }",
+            "struct Args { #[arg(value_name = \"A\", value_names = [\"B\"])] value: u8 }",
+            "struct Args { #[arg(value_names = [\"A\", \"B\"])] value: u8 }",
+            "struct Args { #[arg(value_names = [\"A\"])] flag: bool }",
+            "struct Args { #[arg(value_names = [\"A\"])] #[command(subcommand)] command: Command }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+        let input: DeriveInput = syn::parse_quote! {
+            enum Commands { #[arg(value_names = ["A"])] List }
+        };
+        assert!(expand_subcommand(&input).is_err());
     }
 
     #[test]

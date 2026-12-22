@@ -165,6 +165,26 @@ fn multiple_values_respect_counts_and_break_parsing() {
     assert!(parser.parse(["app", "a", "b"], |_| {}).is_ok());
 }
 
+#[test]
+fn value_names_infer_counts_and_explicit_num_args_takes_precedence() {
+    const SPECS: &[ArgSpec] = &[
+        ArgSpec::opt_value("pair").value_names(&["FIRST", "SECOND"]),
+        ArgSpec::opt_value("before").value_names(&["FIRST", "SECOND"]).num_args(1, 3),
+        ArgSpec::opt_value("after").num_args(1, 3).value_names(&["FIRST", "SECOND"]),
+    ];
+    const SPEC: ArgParserSpec = ArgParserSpec::new(SPECS);
+    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    assert_eq!(
+        parser.parse(["app", "--pair", "one"], |_| {}),
+        Err(ArgError::InvalidValueCount)
+    );
+    let mut found = alloc::vec::Vec::new();
+    parser.parse(["app", "--pair", "one", "two", "--before", "a", "--after", "b", "c", "d"], |arg| {
+        if let Arg::OptValue(name, value) = arg { found.push((name, value)); }
+    }).unwrap();
+    assert_eq!(found, [("pair", "one"), ("pair", "two"), ("before", "a"), ("after", "b"), ("after", "c"), ("after", "d")]);
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn test_print_help_std() {

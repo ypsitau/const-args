@@ -34,6 +34,7 @@ pub struct ArgSpec {
     pub help: &'static str,
     pub long_help: &'static str,
     pub value_name: &'static str,
+    pub value_names: &'static [&'static str],
     pub break_parsing: bool,
     pub as_sub_command: bool,
     pub allow_negative_values: bool,
@@ -55,6 +56,7 @@ impl ArgSpec {
             help: "",
             long_help: "",
             value_name: "",
+            value_names: &[],
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
@@ -76,6 +78,7 @@ impl ArgSpec {
             help: "",
             long_help: "",
             value_name: "",
+            value_names: &[],
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
@@ -97,6 +100,7 @@ impl ArgSpec {
             help: "",
             long_help: "",
             value_name: "",
+            value_names: &[],
             break_parsing: false,
             as_sub_command: false,
             allow_negative_values: false,
@@ -118,6 +122,7 @@ impl ArgSpec {
             help: "",
             long_help: "",
             value_name: "",
+            value_names: &[],
             break_parsing: false,
             as_sub_command: true,
             allow_negative_values: false,
@@ -184,6 +189,46 @@ impl ArgSpec {
         self
     }
 
+    /// Sets value placeholders and, unless `num_args` is set, the number of values.
+    /// If `value_name` is also set, these placeholders take precedence in help.
+    ///
+    /// Panics if called more than once, on a flag or subcommand, or with an
+    /// empty list or an empty name.
+    pub const fn value_names(mut self, value_names: &'static [&'static str]) -> Self {
+        assert!(!value_names.is_empty(), "value_names must not be empty");
+        assert!(self.value_names.is_empty(), "value_names already set");
+        assert!(!self.is_opt_flag() && !self.is_sub_command(), "value_names requires a value argument");
+        let mut i = 0;
+        while i < value_names.len() {
+            assert!(!value_names[i].is_empty(), "value names must not be empty");
+            i += 1;
+        }
+        self.value_names = value_names;
+        if !self.multiple_values && value_names.len() > 1 {
+            self = self.num_args(value_names.len(), value_names.len());
+        }
+        self
+    }
+
+    fn value_names_width(&self) -> usize {
+        self.value_names.iter().map(|name| name.len()).sum::<usize>()
+            + self.value_names.len().saturating_sub(1) * 3
+    }
+
+    fn positional_name_width(&self) -> usize {
+        if self.value_names.is_empty() { self.name.len() } else { self.value_names_width() + 2 }
+    }
+
+    fn option_value_name_width(&self, default: &str) -> usize {
+        if !self.value_names.is_empty() {
+            self.value_names_width()
+        } else if self.value_name.is_empty() {
+            default.len()
+        } else {
+            self.value_name.len()
+        }
+    }
+
     /// Accept negative-looking values for this positional argument or option.
     pub const fn allow_negative_values(mut self) -> Self {
         self.allow_negative_values = true;
@@ -241,6 +286,16 @@ use const_args::Parser;
 #[derive(Parser)]
 struct Args {
     #[arg(long, num_args = 1..)]
+    values: heapless::Vec<u8, 2>,
+}
+```
+
+```compile_fail
+use const_args::Parser;
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long, value_names = ["X", "Y", "Z"])]
     values: heapless::Vec<u8, 2>,
 }
 ```
@@ -401,7 +456,11 @@ pub trait ArgPrinter {
             }
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
                 self.text(" ").await?;
-                self.text(arg_spec.name).await?;
+                if arg_spec.value_names.is_empty() {
+                    self.text(arg_spec.name).await?;
+                } else {
+                    self.arg_spec_value_names(arg_spec).await?;
+                }
             }
             self.newline().await?;
             *proceeded = true;
@@ -415,7 +474,7 @@ pub trait ArgPrinter {
             if !has_positionals { return Ok(()); }
             if *proceeded { self.newline().await?; }
             self.heading("Arguments").await?;
-            let max_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()).map(|arg_spec| arg_spec.name.len()).max().unwrap_or(0);
+            let max_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()).map(|arg_spec| arg_spec.positional_name_width()).max().unwrap_or(0);
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
                 self.begin_entry().await?;
                 self.arg_spec_positional(arg_spec, max_name_len).await?;
@@ -434,7 +493,7 @@ pub trait ArgPrinter {
             self.heading("Options").await?;
             let max_long_len = arg_parser_spec.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
             let max_value_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_opt_value()).map(|arg_spec|
-                if arg_spec.value_name.is_empty() { arg_parser_spec.value_name_default.len() } else { arg_spec.value_name.len() }).max().unwrap_or(0);
+                arg_spec.option_value_name_width(arg_parser_spec.value_name_default)).max().unwrap_or(0);
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_option()) {
                 self.begin_entry().await?;
                 self.arg_spec_option(arg_spec, arg_parser_spec.value_name_default, max_long_len, max_value_name_len).await?;
@@ -469,8 +528,12 @@ pub trait ArgPrinter {
 
     fn arg_spec_positional(&mut self, arg_spec: &ArgSpec, max_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            self.text(arg_spec.name).await?;
-            self.padding(max_name_len - arg_spec.name.len() + 2).await?;
+            if arg_spec.value_names.is_empty() {
+                self.text(arg_spec.name).await?;
+            } else {
+                self.arg_spec_value_names(arg_spec).await?;
+            }
+            self.padding(max_name_len - arg_spec.positional_name_width() + 2).await?;
             if !arg_spec.help.is_empty() {
                 self.text(arg_spec.help).await?;
             }
@@ -503,12 +566,17 @@ pub trait ArgPrinter {
                 max_long_len - arg_spec.long.len()
             };
             let padding_len = padding_len + if arg_spec.is_opt_value() {
-                let value_name = if arg_spec.value_name.is_empty()
-                    { value_name_default } else { arg_spec.value_name };
-                self.text(" <").await?;
-                self.text(value_name).await?;
-                self.text(">").await?;
-                max_value_name_len - value_name.len()
+                self.text(" ").await?;
+                if arg_spec.value_names.is_empty() {
+                    let value_name = if arg_spec.value_name.is_empty()
+                        { value_name_default } else { arg_spec.value_name };
+                    self.text("<").await?;
+                    self.text(value_name).await?;
+                    self.text(">").await?;
+                } else {
+                    self.arg_spec_value_names(arg_spec).await?;
+                }
+                max_value_name_len - arg_spec.option_value_name_width(value_name_default)
             } else {
                 2 + max_value_name_len + 1
             };
@@ -519,6 +587,18 @@ pub trait ArgPrinter {
             if !arg_spec.possible_values.is_empty() {
                 if !arg_spec.help.is_empty() { self.text("  ").await?; }
                 self.arg_spec_possible_values(arg_spec).await?;
+            }
+            Ok(())
+        }
+    }
+
+    fn arg_spec_value_names(&mut self, arg_spec: &ArgSpec) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            for (index, name) in arg_spec.value_names.iter().enumerate() {
+                if index > 0 { self.text(" ").await?; }
+                self.text("<").await?;
+                self.text(name).await?;
+                self.text(">").await?;
             }
             Ok(())
         }
