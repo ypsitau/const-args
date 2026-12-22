@@ -25,5 +25,11 @@ mod derive {
     mod typed_defaults;
     mod value_enum_arguments;
     mod value_enum_defaults;
-    mod vector_arguments;
+    mod vector_borrowed_heapless;
+    mod vector_delimiter;
+    mod vector_heapless_capacity;
+    mod vector_multiple_values;
+    mod vector_num_args_range;
+    mod vector_positional_minimum;
+    mod vector_subcommand;
 }
