@@ -265,6 +265,13 @@ fn is_str_ref(ty: &Type) -> bool {
     matches!(ty, Type::Reference(r) if r.mutability.is_none() && is_type(&r.elem, "str"))
 }
 
+fn is_numeric(ty: &Type) -> bool {
+    [
+        "u8", "u16", "u32", "u64", "u128", "usize",
+        "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+    ].iter().any(|name| is_type(ty, name))
+}
+
 fn lifetime(input: &DeriveInput) -> syn::Result<(syn::Lifetime, bool)> {
     let mut found = None;
     for param in &input.generics.params {
@@ -375,10 +382,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "subcommand field must be last",
                 ));
             }
-            if !flag && !is_str_ref(inner) && !is_type(inner, "String") {
+            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) {
                 return Err(syn::Error::new_spanned(
                     field,
-                    "supported field types are bool, &str, String and Option of a string type",
+                    "supported field types are bool, &str, String, numeric primitives, and Option of a value type",
                 ));
             }
             if flag && options.default_value.is_some() {
@@ -536,6 +543,9 @@ fn body(
         if let Some(value_name) = &opts.value_name {
             spec = quote!(#spec.value_name(#value_name));
         }
+        if is_numeric(inner) {
+            spec = quote!(#spec.allow_negative_values());
+        }
         specs.push(spec);
         if *flag {
             declarations.push(quote!(let mut #local = false;));
@@ -551,22 +561,44 @@ fn body(
             } else {
                 quote!(::const_args::Arg::Positional(#name, value))
             };
+            let convert = if is_numeric(inner) {
+                quote!(match <#inner as ::core::str::FromStr>::from_str(value) {
+                    Ok(value) => Some(value),
+                    Err(_) => {
+                        __const_args_error.get_or_insert(::const_args::ArgError::InvalidValue);
+                        None
+                    }
+                })
+            } else {
+                quote!(Some(::core::convert::From::from(value)))
+            };
             arms.push(quote!(#pattern => {
                 if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
-                #local = Some(::core::convert::From::from(value));
+                #local = #convert;
             }));
             let default = opts
                 .default_value
                 .as_ref()
-                .map(|value| quote!(::core::convert::From::from(#value)));
+                .map(|value| if is_numeric(inner) {
+                    quote!(<#inner as ::core::str::FromStr>::from_str(#value)
+                        .map_err(|_| ::const_args::ArgError::InvalidValue)?)
+                } else {
+                    quote!(::core::convert::From::from(#value))
+                });
             if *optional {
                 if let Some(default) = default {
-                    assignments.push(quote!(#ident: #local.or_else(|| Some(#default))));
+                    assignments.push(quote!(#ident: Some(match #local {
+                        Some(value) => value,
+                        None => #default,
+                    })));
                 } else {
                     assignments.push(quote!(#ident: #local));
                 }
             } else if let Some(default) = default {
-                assignments.push(quote!(#ident: #local.unwrap_or_else(|| #default)));
+                assignments.push(quote!(#ident: match #local {
+                    Some(value) => value,
+                    None => #default,
+                }));
             } else {
                 assignments
                     .push(quote!(#ident: #local.ok_or(::const_args::ArgError::MissingArgument)?));
@@ -924,7 +956,7 @@ mod tests {
         for source in [
             "struct Args<'a> { optional: Option<&'a str>, required: &'a str }",
             "struct Args<'a> { optional: Option<&'a str>, #[command(subcommand)] command: Command }",
-            "struct Args { value: u32 }",
+            "struct Args { value: char }",
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
             "struct Args { #[arg(short = '-')] value: bool }",

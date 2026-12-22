@@ -36,6 +36,7 @@ pub struct ArgSpec {
     pub value_name: &'static str,
     pub break_parsing: bool,
     pub as_sub_command: bool,
+    pub allow_negative_values: bool,
 }
 
 impl ArgSpec {
@@ -51,6 +52,7 @@ impl ArgSpec {
             value_name: "",
             break_parsing: false,
             as_sub_command: false,
+            allow_negative_values: false,
         }
     }
 
@@ -66,6 +68,7 @@ impl ArgSpec {
             value_name: "",
             break_parsing: false,
             as_sub_command: false,
+            allow_negative_values: false,
         }
     }
 
@@ -81,6 +84,7 @@ impl ArgSpec {
             value_name: "",
             break_parsing: false,
             as_sub_command: false,
+            allow_negative_values: false,
         }
     }
 
@@ -96,6 +100,7 @@ impl ArgSpec {
             value_name: "",
             break_parsing: false,
             as_sub_command: true,
+            allow_negative_values: false,
         }
     }
 
@@ -151,6 +156,12 @@ impl ArgSpec {
 
     pub const fn value_name(mut self, value_name: &'static str) -> Self {
         self.value_name = value_name;
+        self
+    }
+
+    /// Accept negative-looking values for this positional argument or option.
+    pub const fn allow_negative_values(mut self) -> Self {
+        self.allow_negative_values = true;
         self
     }
 

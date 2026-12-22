@@ -73,11 +73,17 @@ iterator of `String`. It does not collect the iterator; `String` output fields
 allocate when their values are copied. For an owned output type,
 `try_parse_from` also works with borrowed input.
 
-Supported fields are `bool`, `&str`, `String`, and `Option<&str>` or
-`Option<String>`. String fields without `short` or `long` are positional;
-otherwise they are options. A boolean is a flag, with a long name inferred from
-the field name unless a short or long name is specified. String fields are
-required unless wrapped in `Option` or given a default. Field attributes support
+Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
+`u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
+`Option` of a string or numeric type. Value fields without `short` or `long`
+are positional; otherwise they are options. A boolean is a flag, with a long
+name inferred from the field name unless a short or long name is specified.
+Value fields are required unless wrapped in `Option` or given a default.
+Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
+invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
+as positional arguments or option values. An explicitly defined short option
+takes precedence over a positional number with the same spelling.
+Field attributes support
 `short`, `short = 'x'`, `long`, `long = "name"`, `help = "..."`,
 `long_help = "..."`, `value_name = "..."`, and `default_value = "..."`.
 Short options use one character; the manual API sets them with `.short('x')`.
@@ -107,7 +113,7 @@ corresponding attributes are absent, using the same rules as field `help` and
 `long_help`. The descriptions are not currently printed by the parser.
 
 This is a subset of clap, not a compatibility implementation. Repeated
-arguments, type conversion beyond strings, tuple variants, multiple lifetimes
+arguments, type conversion beyond strings and numeric primitives, tuple variants, multiple lifetimes
 and generic types are not yet supported. `try_parse_owned_from` is not
 available when the output contains borrowed fields. The macro currently expects
 the dependency to be named `const_args` in the consuming crate. The special

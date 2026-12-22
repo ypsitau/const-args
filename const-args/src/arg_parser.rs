@@ -24,6 +24,9 @@ pub enum ArgError {
 
     #[error("Duplicate argument")]
     DuplicateArgument,
+
+    #[error("Invalid argument value")]
+    InvalidValue,
 }
 
 //-----------------------------------------------------------------------------
@@ -119,7 +122,7 @@ impl ArgParser {
         state.finish()
     }
 
-    fn next_positional_arg_spec(&self, i_arg_spec: &mut usize) -> Option<&ArgSpec> {
+    fn next_positional_arg_spec(&self, i_arg_spec: &mut usize) -> Option<&'static ArgSpec> {
         let arg_specs = &self.arg_parser_spec.arg_specs; 
         if *i_arg_spec == usize::MAX {
             *i_arg_spec = 0;
@@ -179,7 +182,7 @@ impl<'p> ParseState<'p> {
     fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
         let arg_specs = &self.parser.arg_parser_spec.arg_specs;
         if let Some(arg_spec) = self.arg_spec_expected.take() {
-            if arg.starts_with('-') {
+            if arg.starts_with('-') && !(arg_spec.allow_negative_values && is_negative_value(arg)) {
                 return Err(ArgError::MissingOptValue);
             }
             handler(Arg::OptValue(arg_spec.name, crate::unquote(arg)));
@@ -210,6 +213,10 @@ impl<'p> ParseState<'p> {
             } else {
                 return Err(ArgError::UnexpectedOptValue);
             }
+        } else if let Some(arg_spec) = self.negative_positional(arg) {
+            handler(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+            self.skip_finish = arg_spec.break_parsing;
+            return Ok(arg_spec.break_parsing);
         } else if let Some(short) = arg.strip_prefix('-') {
             let mut chars = short.chars();
             let short = match (chars.next(), chars.next()) {
@@ -240,6 +247,25 @@ impl<'p> ParseState<'p> {
         Ok(false)
     }
 
+    fn negative_positional(&mut self, arg: &str) -> Option<&'static ArgSpec> {
+        if !is_negative_value(arg) {
+            return None;
+        }
+        let mut chars = arg[1..].chars();
+        if let (Some(short), None) = (chars.next(), chars.next()) {
+            if self.parser.arg_parser_spec.arg_specs.iter().any(|spec| spec.short == Some(short)) {
+                return None;
+            }
+        }
+        let mut next = self.i_arg_spec;
+        let spec = self.parser.next_positional_arg_spec(&mut next)?;
+        if !spec.allow_negative_values {
+            return None;
+        }
+        self.i_arg_spec = next;
+        Some(spec)
+    }
+
     fn finish(&mut self) -> Result<(), ArgError> {
         if self.skip_finish { return Ok(()); }
         if self.arg_spec_expected.is_some() {
@@ -250,6 +276,15 @@ impl<'p> ParseState<'p> {
         }
         Ok(())
     }
+}
+
+fn is_negative_value(arg: &str) -> bool {
+    arg.strip_prefix('-').is_some_and(|value| {
+        value.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+            || value.eq_ignore_ascii_case("inf")
+            || value.eq_ignore_ascii_case("infinity")
+            || value.eq_ignore_ascii_case("nan")
+    })
 }
 
 //-----------------------------------------------------------------------------
