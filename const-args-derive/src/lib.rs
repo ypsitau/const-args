@@ -332,6 +332,7 @@ struct FieldInfo<'a> {
     inner: &'a Type,
     optional: bool,
     flag: bool,
+    value_enum: bool,
     options: Options,
 }
 
@@ -369,6 +370,11 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
         let inner = option_inner(&field.ty).unwrap_or(&field.ty);
         let optional = option_inner(&field.ty).is_some();
         let flag = is_type(inner, "bool") && !optional && !options.value_enum;
+        let value_enum = options.value_enum
+            || (matches!(inner, Type::Path(_))
+                && !is_type(inner, "bool")
+                && !is_type(inner, "String")
+                && !is_numeric(inner));
         if options.subcommand {
             if has_subcommand {
                 return Err(syn::Error::new_spanned(
@@ -397,10 +403,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "subcommand field must be last",
                 ));
             }
-            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !options.value_enum {
+            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum {
                 return Err(syn::Error::new_spanned(
                     field,
-                    "supported field types are bool, &str, String, numeric primitives, and #[arg(value_enum)] types, optionally wrapped in Option",
+                    "supported field types are bool, &str, String, numeric primitives, and ValueEnum types, optionally wrapped in Option",
                 ));
             }
             if flag && options.default_value.is_some() {
@@ -416,6 +422,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             inner,
             optional,
             flag,
+            value_enum,
             options,
         });
     }
@@ -447,6 +454,7 @@ fn body(
             inner,
             optional,
             flag,
+            value_enum,
             options: opts,
             ..
         } = f;
@@ -558,7 +566,7 @@ fn body(
         if let Some(value_name) = &opts.value_name {
             spec = quote!(#spec.value_name(#value_name));
         }
-        if opts.value_enum {
+        if *value_enum {
             spec = quote!(#spec.possible_values(<#inner as ::const_args::ValueEnum>::POSSIBLE_VALUES));
         } else if is_numeric(inner) {
             spec = quote!(#spec.allow_negative_values());
@@ -578,7 +586,7 @@ fn body(
             } else {
                 quote!(::const_args::Arg::Positional(#name, value))
             };
-            let parse_value = if opts.value_enum {
+            let parse_value = if *value_enum {
                 Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)))
             } else if is_numeric(inner) {
                 Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)))
@@ -603,7 +611,7 @@ fn body(
             let default = opts
                 .default_value
                 .as_ref()
-                .map(|value| if opts.value_enum {
+                .map(|value| if *value_enum {
                     quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
                 } else if is_numeric(inner) {
                     quote!(<#inner as ::core::str::FromStr>::from_str(#value)
@@ -1040,7 +1048,7 @@ mod tests {
         for source in [
             "struct Args<'a> { optional: Option<&'a str>, required: &'a str }",
             "struct Args<'a> { optional: Option<&'a str>, #[command(subcommand)] command: Command }",
-            "struct Args { value: char }",
+            "struct Args { value: Option<bool> }",
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
             "struct Args { #[arg(short = '-')] value: bool }",

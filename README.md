@@ -75,8 +75,10 @@ allocate when their values are copied. For an owned output type,
 
 Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
 `u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
-`Option` of a string or numeric type. Fields marked `#[arg(value_enum)]` also
-accept a `ValueEnum` type or an `Option` of one. Value fields without `short` or `long`
+`Option` of a string or numeric type. Other named types are treated as
+`ValueEnum` types and must implement that trait; they may also be wrapped in
+`Option`. `#[arg(value_enum)]` remains available for explicitly selecting that
+conversion. Value fields without `short` or `long`
 are positional; otherwise they are options. A boolean is a flag, with a long
 name inferred from the field name unless a short or long name is specified.
 Value fields are required unless wrapped in `Option` or given a default.
@@ -94,7 +96,7 @@ absent. For multiple lines, `help` uses the first non-empty line if the next
 line is blank; otherwise it uses the full comment. `long_help` uses the full
 comment, preserving line breaks and excluding leading and trailing blank lines.
 
-Derive `ValueEnum` for an enum of unit variants and mark its argument field:
+Derive `ValueEnum` for an enum of unit variants:
 
 ```rust
 use const_args::{Parser, ValueEnum};
@@ -109,7 +111,7 @@ enum Mode {
 
 #[derive(Parser)]
 struct Cli {
-    #[arg(long, value_enum, default_value = "safe-mode")]
+    #[arg(long, default_value = "safe-mode")]
     mode: Mode,
 }
 
@@ -118,6 +120,8 @@ let args = Cli::try_parse_from(["app", "--mode", "fast"])?;
 ```
 
 Variant names default to kebab-case; `#[value(name = "...")]` overrides a name.
+Type classification uses field type names, not resolved types: a type alias for
+a string or numeric primitive is treated as a `ValueEnum`.
 Names must be nonempty and unique. Matching is case-sensitive, and invalid
 values or defaults return `ArgError::InvalidValue`. The generated help lists
 possible values. `ValueEnum::POSSIBLE_VALUES` and `ValueEnum::from_value` are

@@ -174,13 +174,27 @@ enum Mode {
     CustomMode,
 }
 
+type ModeAlias = Mode;
+
+mod named_string {
+    #[derive(Debug, PartialEq, const_args::ValueEnum)]
+    pub enum String {
+        Choice,
+    }
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct ExplicitEnum {
+    #[arg(value_enum)]
+    value: named_string::String,
+}
+
 #[derive(Debug, PartialEq, Parser)]
 struct EnumArgs {
     /// Select a mode.
-    #[arg(value_enum)]
     mode: Mode,
-    #[arg(long, value_enum)]
-    other: Option<Mode>,
+    #[arg(long)]
+    other: Option<self::Mode>,
     #[arg(long, value_enum, default_value = "safe-mode")]
     fallback: Mode,
     #[command(subcommand)]
@@ -190,21 +204,20 @@ struct EnumArgs {
 #[derive(Debug, PartialEq, Subcommand)]
 enum EnumCommand {
     Set {
-        #[arg(value_enum)]
-        mode: Mode,
+        mode: ModeAlias,
     },
 }
 
 #[derive(Debug, PartialEq, Parser)]
 struct InvalidEnumDefault {
-    #[arg(long, value_enum, default_value = "invalid")]
+    #[arg(long, default_value = "invalid")]
     mode: Option<Mode>,
 }
 
 #[derive(Debug, PartialEq, Parser)]
 struct BorrowedEnum<'a> {
     name: &'a str,
-    #[arg(long, value_enum)]
+    #[arg(long)]
     mode: Mode,
 }
 
@@ -230,6 +243,10 @@ fn value_enums_parse_including_owned_and_subcommand_values() {
     assert_eq!(
         BorrowedEnum::try_parse_from(["app", "item", "--mode", "fast"]).unwrap(),
         BorrowedEnum { name: "item", mode: Mode::Fast }
+    );
+    assert_eq!(
+        ExplicitEnum::try_parse_from(["app", "choice"]).unwrap(),
+        ExplicitEnum { value: named_string::String::Choice }
     );
 }
 

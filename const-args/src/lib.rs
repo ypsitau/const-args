@@ -16,6 +16,19 @@ mod arg_spec;
 pub use arg_spec::*;
 
 /// A fixed set of case-sensitive argument values.
+///
+/// With the `derive` feature, other named field types must implement this trait:
+///
+/// ```compile_fail
+/// use const_args::Parser;
+///
+/// struct Unsupported;
+///
+/// #[derive(Parser)]
+/// struct Args {
+///     value: Unsupported,
+/// }
+/// ```
 pub trait ValueEnum: Sized {
     /// Accepted names, in display order.
     const POSSIBLE_VALUES: &'static [&'static str];
