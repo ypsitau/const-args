@@ -62,16 +62,23 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
 # Ok::<(), const_args::ArgError>(())
 ```
 
-`try_parse_from` takes an iterator of `&str`, including the command name as its
-first element. Borrowed fields refer directly to the input: the input must
-outlive the result, and parsing does not allocate. The parser and generated
-borrowed code work with `no_std` and without `alloc`.
+### Parser methods
 
-For structs and subcommands without borrowed fields, the additional
-`try_parse_owned_from` accepts items implementing `AsRef<str>`, including an
-iterator of `String`. It does not collect the iterator; `String` output fields
-allocate when their values are copied. For an owned output type,
-`try_parse_from` also works with borrowed input.
+`#[derive(Parser)]` generates these associated methods on the struct:
+
+- `command() -> ArgParser`: returns a parser with the generated static
+  specification, for example to print help.
+- `try_parse_from(args) -> Result<Self, ArgError>`: parses an iterator of
+  `&str`, including the command name as its first item. Borrowed fields refer
+  directly to the input, which must outlive the result.
+- `try_parse_owned_from(args) -> Result<Self, ArgError>`: parses an iterator of
+  items implementing `AsRef<str>`, including `String`. This method is generated
+  for structs without a lifetime parameter or borrowed string fields; any
+  subcommands must also support owned parsing.
+
+Neither parsing method collects the iterator. Borrowed parsing works in
+`no_std` without `alloc`; `String` output fields allocate when copied. For an
+owned output type, `try_parse_from` also accepts borrowed input.
 
 Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
 `u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
