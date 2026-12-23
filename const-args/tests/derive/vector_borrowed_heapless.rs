@@ -17,6 +17,6 @@ fn borrowed_heapless_positionals_respect_capacity() {
     assert_eq!(parsed.values[0].as_ptr(), input.as_ptr());
     assert_eq!(
         BorrowedFixed::try_parse_from(["app", "first,second,third"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("values"))
     );
 }

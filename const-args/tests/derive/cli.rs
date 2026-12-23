@@ -56,7 +56,7 @@ fn errors_and_optional_subcommand() {
     );
     assert_eq!(
         Cli::try_parse_from(["app", "-v", "-v"]),
-        Err(ArgError::DuplicateArgument)
+        Err(ArgError::DuplicateArgument("verbose"))
     );
     assert_eq!(Cli::try_parse_from(["app"]).unwrap().command, None);
     assert_eq!(
@@ -65,7 +65,7 @@ fn errors_and_optional_subcommand() {
     );
     assert_eq!(
         Cli::try_parse_from(["app", "--output"]),
-        Err(ArgError::MissingOptValue)
+        Err(ArgError::MissingOptValue("output"))
     );
     assert_eq!(
         Cli::try_parse_from(["app", "add", "x", "--unknown"]),

@@ -764,6 +764,15 @@ fn body(
             spec = quote!(#spec.allow_negative_values());
         }
         specs.push(spec);
+        let enum_value = |value: Tokens| quote!(
+            <#inner as ::const_args::ValueEnum>::from_value(#value).map_err(|error| {
+                match error {
+                    ::const_args::ArgError::InvalidValue(_, reason) =>
+                        ::const_args::ArgError::InvalidValue(#name, reason),
+                    error => error,
+                }
+            })
+        );
         if let Some(collection) = collection {
             let ty = collection.ty;
             declarations.push(quote!(let mut #local: #ty = ::core::default::Default::default();));
@@ -773,21 +782,22 @@ fn body(
                 quote!(::const_args::Arg::Positional(#name, value))
             };
             let value = if let Some(parser) = &opts.value_parser {
-                quote!((#parser)(value).map_err(|_| ::const_args::ArgError::InvalidValue))
+                quote!((#parser)(value).map_err(|reason| ::const_args::ArgError::InvalidValue(#name, reason)))
             } else if *value_enum {
-                quote!(<#inner as ::const_args::ValueEnum>::from_value(value))
+                enum_value(quote!(value))
             } else if is_fixed_string(inner) {
                 quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(value)
-                    .map_err(|_| ::const_args::ArgError::CapacityExceeded))
+                    .map_err(|_| ::const_args::ArgError::CapacityExceeded(#name)))
             } else if is_numeric(inner) || is_type(inner, "bool") {
+                let reason = if is_numeric(inner) { "invalid number" } else { "invalid boolean" };
                 quote!(<#inner as ::core::str::FromStr>::from_str(value)
-                    .map_err(|_| ::const_args::ArgError::InvalidValue))
+                    .map_err(|_| ::const_args::ArgError::InvalidValue(#name, #reason)))
             } else {
                 quote!(Ok(::core::convert::From::from(value)))
             };
             let push = if collection.capacity.is_some() {
                 quote!(if #local.push(value).is_err() {
-                    __const_args_error.get_or_insert(::const_args::ArgError::CapacityExceeded);
+                    __const_args_error.get_or_insert(::const_args::ArgError::CapacityExceeded(#name));
                 })
             } else {
                 quote!(#local.push(value);)
@@ -802,7 +812,7 @@ fn body(
         } else if *flag {
             declarations.push(quote!(let mut #local: ::core::option::Option<bool> = None;));
             arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
-                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
+                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument(#name)); }
                 #local = Some(true);
             }));
             let default = match &opts.default_value {
@@ -822,16 +832,15 @@ fn body(
                 quote!(::const_args::Arg::Positional(#name, value))
             };
             let parse_value = if let Some(parser) = &opts.value_parser {
-                Some(quote!((#parser)(value).map_err(|_| ::const_args::ArgError::InvalidValue)))
+                Some(quote!((#parser)(value).map_err(|reason| ::const_args::ArgError::InvalidValue(#name, reason))))
             } else if *value_enum {
-                Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)
-                    .map_err(|_| ::const_args::ArgError::InvalidValue)))
+                Some(enum_value(quote!(value)))
             } else if is_fixed_string(inner) {
                 Some(quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(value)
-                    .map_err(|_| ::const_args::ArgError::CapacityExceeded)))
+                    .map_err(|_| ::const_args::ArgError::CapacityExceeded(#name))))
             } else if is_numeric(inner) {
                 Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)
-                    .map_err(|_| ::const_args::ArgError::InvalidValue)))
+                    .map_err(|_| ::const_args::ArgError::InvalidValue(#name, "invalid number"))))
             } else {
                 None
             };
@@ -847,20 +856,21 @@ fn body(
                 quote!(Some(::core::convert::From::from(value)))
             };
             arms.push(quote!(#pattern => {
-                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument); }
+                if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument(#name)); }
                 #local = #convert;
             }));
             let default = match &opts.default_value {
                 Some(DefaultValue::String(value)) => Some(if let Some(parser) = &opts.value_parser {
-                    quote!((#parser)(#value).map_err(|_| ::const_args::ArgError::InvalidValue)?)
+                    quote!((#parser)(#value).map_err(|reason| ::const_args::ArgError::InvalidValue(#name, reason))?)
                 } else if *value_enum {
-                    quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
+                    let parsed = enum_value(quote!(#value));
+                    quote!(#parsed?)
                 } else if is_fixed_string(inner) {
                     quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(#value)
-                        .map_err(|_| ::const_args::ArgError::CapacityExceeded)?)
+                        .map_err(|_| ::const_args::ArgError::CapacityExceeded(#name))?)
                 } else if is_numeric(inner) {
                     quote!(<#inner as ::core::str::FromStr>::from_str(#value)
-                        .map_err(|_| ::const_args::ArgError::InvalidValue)?)
+                        .map_err(|_| ::const_args::ArgError::InvalidValue(#name, "invalid number"))?)
                 } else {
                     quote!(::core::convert::From::from(#value))
                 }),
@@ -1048,7 +1058,7 @@ fn expand_value_enum(input: &DeriveInput) -> syn::Result<Tokens> {
             fn from_value(value: &str) -> Result<Self, ::const_args::ArgError> {
                 match value {
                     #(#matches,)*
-                    _ => Err(::const_args::ArgError::InvalidValue),
+                    _ => Err(::const_args::ArgError::InvalidValue("", "unknown value")),
                 }
             }
         }

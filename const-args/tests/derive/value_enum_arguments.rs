@@ -46,25 +46,56 @@ fn value_enums_parse_including_owned_and_subcommand_values() {
     );
     assert_eq!(<Mode as ValueEnum>::POSSIBLE_VALUES, ["fast", "safe-mode", "custom"]);
     assert_eq!(Mode::from_value("custom"), Ok(Mode::CustomMode));
-    assert_eq!(Mode::from_value("custom-mode"), Err(ArgError::InvalidValue));
+    assert_eq!(Mode::from_value("custom-mode"), Err(ArgError::InvalidValue("", "unknown value")));
     assert_eq!(EnumArgs::try_parse_from(["app", "fast"]).unwrap().other, None);
     assert_eq!(EnumArgs::try_parse_from(["app", "fast", "--fallback", "custom"]).unwrap().fallback, Mode::CustomMode);
 }
 
 #[test]
 fn value_enums_reject_unknown_values() {
-    for args in [
-        &["app", "FAST"][..],
-        &["app", "custom-mode"][..],
-        &["app", "fast", "--other", "unknown"][..],
-        &["app", "fast", "set", "unknown"][..],
+    for (args, name) in [
+        (&["app", "FAST"][..], "mode"),
+        (&["app", "custom-mode"][..], "mode"),
+        (&["app", "fast", "--other", "unknown"][..], "other"),
+        (&["app", "fast", "set", "unknown"][..], "mode"),
     ] {
-        assert_eq!(EnumArgs::try_parse_from(args.iter().copied()), Err(ArgError::InvalidValue));
+        assert_eq!(EnumArgs::try_parse_from(args.iter().copied()), Err(ArgError::InvalidValue(name, "unknown value")));
     }
     assert_eq!(EnumArgs::try_parse_from(["app"]), Err(ArgError::MissingArgument));
     assert_eq!(
         EnumArgs::try_parse_from(["app", "fast", "--other", "fast", "--other", "custom"]),
-        Err(ArgError::DuplicateArgument)
+        Err(ArgError::DuplicateArgument("other"))
+    );
+}
+
+#[derive(Debug, PartialEq)]
+struct CheckedMode;
+
+impl ValueEnum for CheckedMode {
+    const POSSIBLE_VALUES: &'static [&'static str] = &["allowed"];
+
+    fn from_value(_: &str) -> Result<Self, ArgError> {
+        Err(ArgError::InvalidValue("", "specific reason"))
+    }
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct CheckedModes {
+    #[arg(long, default_value = "bad")]
+    mode: CheckedMode,
+    #[arg(long)]
+    modes: alloc::vec::Vec<CheckedMode>,
+}
+
+#[test]
+fn value_enum_reasons_include_field_names() {
+    assert_eq!(
+        CheckedModes::try_parse_from(["app"]),
+        Err(ArgError::InvalidValue("mode", "specific reason"))
+    );
+    assert_eq!(
+        CheckedModes::try_parse_from(["app", "--modes", "bad"]),
+        Err(ArgError::InvalidValue("modes", "specific reason"))
     );
 }
 

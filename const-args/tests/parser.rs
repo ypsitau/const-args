@@ -160,7 +160,37 @@ fn short_options_support_groups_and_attached_values() {
     for arg in ["-", "-az"] {
         assert_eq!(parser.parse(["cmd", arg], |_| {}), Err(ArgError::UnknownOption));
     }
-    assert_eq!(parser.parse(["cmd", "-ab\u{1f980}"], |_| {}), Err(ArgError::MissingOptValue));
+    assert_eq!(parser.parse(["cmd", "-ab\u{1f980}"], |_| {}), Err(ArgError::MissingOptValue("unicode")));
+}
+
+#[test]
+fn option_errors_report_static_argument_names() {
+    const SPECS: &[ArgSpec] = &[
+        ArgSpec::opt_flag("flag_field").long("flag"),
+        ArgSpec::opt_value("value_field").long("value"),
+    ];
+    const SPEC: ArgParserSpec = ArgParserSpec::new(SPECS);
+    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    assert_eq!(
+        parser.parse(["app", "--flag=bad"], |_| {}),
+        Err(ArgError::UnexpectedOptValue("flag_field"))
+    );
+    assert_eq!(
+        parser.parse_each(["app", "--value"], |_| {}),
+        Err(ArgError::MissingOptValue("value_field"))
+    );
+    assert_eq!(
+        parser.parse(["app", "--unknown"], |_| {}),
+        Err(ArgError::UnknownOption)
+    );
+    assert_eq!(
+        parser.parse(["app", "extra"], |_| {}),
+        Err(ArgError::UnexpectedOptValue("<unknown>"))
+    );
+    assert_eq!(
+        alloc::format!("{}", ArgError::InvalidValue("value_field", "bad format")),
+        "Invalid argument value for value_field: bad format"
+    );
 }
 
 #[test]
@@ -177,8 +207,8 @@ fn grouped_short_options_preserve_multiple_values_and_break_parsing() {
         if let Arg::OptValue(_, value) = arg { values.push(value); }
     }).unwrap();
     assert_eq!(values, ["a", "b", "c"]);
-    assert_eq!(parser.parse(["app", "-fi=a"], |_| {}), Err(ArgError::InvalidValueCount));
-    assert_eq!(parser.parse(["app", "-fi=a,b,c,d"], |_| {}), Err(ArgError::InvalidValueCount));
+    assert_eq!(parser.parse(["app", "-fi=a"], |_| {}), Err(ArgError::InvalidValueCount("items")));
+    assert_eq!(parser.parse(["app", "-fi=a,b,c,d"], |_| {}), Err(ArgError::InvalidValueCount("items")));
     let mut args = ["app", "-fsx", "remaining"].into_iter();
     let mut events = alloc::vec::Vec::new();
     parser.parse(&mut args, |arg| events.push(arg)).unwrap();
@@ -204,7 +234,7 @@ fn multiple_values_respect_counts_and_break_parsing() {
     const POSITIONALS: &[ArgSpec] = &[ArgSpec::positional("items").num_args(2, 2)];
     const POSITIONAL_SPEC: ArgParserSpec = ArgParserSpec::new(POSITIONALS);
     let parser = ArgParser::new(&POSITIONAL_SPEC, ArgConfig::new());
-    assert_eq!(parser.parse(["app", "a"], |_| {}), Err(ArgError::InvalidValueCount));
+    assert_eq!(parser.parse(["app", "a"], |_| {}), Err(ArgError::InvalidValueCount("items")));
     assert!(parser.parse(["app", "a", "b"], |_| {}).is_ok());
 }
 
@@ -219,7 +249,7 @@ fn value_names_infer_counts_and_explicit_num_args_takes_precedence() {
     let parser = ArgParser::new(&SPEC, ArgConfig::new());
     assert_eq!(
         parser.parse(["app", "--pair", "one"], |_| {}),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("pair"))
     );
     let mut found = alloc::vec::Vec::new();
     parser.parse(["app", "--pair", "one", "two", "--before", "a", "--after", "b", "c", "d"], |arg| {

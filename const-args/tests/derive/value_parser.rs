@@ -4,9 +4,9 @@ use const_args::{ArgError, Parser, Subcommand};
 #[derive(Debug, PartialEq)]
 struct Port(u16);
 
-fn parse_port(value: &str) -> Result<Port, ()> {
-    let port = value.parse::<u16>().map_err(|_| ())?;
-    if port == 0 { Err(()) } else { Ok(Port(port)) }
+fn parse_port(value: &str) -> Result<Port, &'static str> {
+    let port = value.parse::<u16>().map_err(|_| "invalid port")?;
+    if port == 0 { Err("port must be nonzero") } else { Ok(Port(port)) }
 }
 
 #[derive(Debug, PartialEq, Parser)]
@@ -17,7 +17,7 @@ struct CustomValues {
     optional: Option<Port>,
     #[arg(long, value_parser = parse_port, value_delimiter = ',')]
     ports: Vec<Port>,
-    #[arg(long, value_parser = |value: &str| value.parse::<u8>())]
+    #[arg(long, value_parser = |value: &str| value.parse::<u8>().map_err(|_| "invalid number"))]
     number: Option<u8>,
     #[command(subcommand)]
     command: Option<Command>,
@@ -51,14 +51,14 @@ fn custom_parser_supports_defaults_vectors_and_subcommands() {
 
 #[test]
 fn custom_parser_failures_are_reported() {
-    for input in [
-        &["app", "--port", "0"][..],
-        &["app", "--optional", "bad"][..],
-        &["app", "--ports", "82,0"][..],
-        &["app", "--number", "256"][..],
-        &["app", "run", "0"][..],
+    for (input, name, reason) in [
+        (&["app", "--port", "0"][..], "port", "port must be nonzero"),
+        (&["app", "--optional", "bad"][..], "optional", "invalid port"),
+        (&["app", "--ports", "82,0"][..], "ports", "port must be nonzero"),
+        (&["app", "--number", "256"][..], "number", "invalid number"),
+        (&["app", "run", "0"][..], "port", "port must be nonzero"),
     ] {
-        assert_eq!(CustomValues::try_parse_from(input.iter().copied()), Err(ArgError::InvalidValue));
+        assert_eq!(CustomValues::try_parse_from(input.iter().copied()), Err(ArgError::InvalidValue(name, reason)));
     }
 }
 
@@ -70,7 +70,7 @@ struct InvalidDefault {
 
 #[test]
 fn custom_parser_validates_string_defaults_only_when_used() {
-    assert_eq!(InvalidDefault::try_parse_from(["app"]), Err(ArgError::InvalidValue));
+    assert_eq!(InvalidDefault::try_parse_from(["app"]), Err(ArgError::InvalidValue("port", "port must be nonzero")));
     assert_eq!(InvalidDefault::try_parse_from(["app", "--port", "80"]).unwrap().port, Port(80));
 }
 
@@ -78,7 +78,7 @@ fn custom_parser_validates_string_defaults_only_when_used() {
 struct CustomOptions {
     #[arg(long, value_parser = parse_port, default_value_t = Port(42))]
     port: Port,
-    #[arg(long, value_parser = |value: &str| value.parse::<bool>())]
+    #[arg(long, value_parser = |value: &str| value.parse::<bool>().map_err(|_| "invalid boolean"))]
     enabled: Option<bool>,
     #[arg(long, value_parser = parse_port)]
     ports: heapless::Vec<Port, 2>,
@@ -94,12 +94,12 @@ fn custom_parser_supports_typed_defaults_and_heapless_vectors() {
     assert_eq!(result.ports.as_slice(), &[Port(80), Port(81)]);
     assert_eq!(
         CustomOptions::try_parse_from(["app", "--ports", "80", "--ports", "81", "--ports", "82"]),
-        Err(ArgError::CapacityExceeded)
+        Err(ArgError::CapacityExceeded("ports"))
     );
 }
 
-fn first_part(value: &str) -> Result<&str, ()> {
-    value.split_once(':').map(|(first, _)| first).ok_or(())
+fn first_part(value: &str) -> Result<&str, &'static str> {
+    value.split_once(':').map(|(first, _)| first).ok_or("missing separator")
 }
 
 #[derive(Debug, PartialEq, Parser)]

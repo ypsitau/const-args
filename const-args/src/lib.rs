@@ -33,7 +33,7 @@ pub trait ValueEnum: Sized {
     /// Accepted names, in display order.
     const POSSIBLE_VALUES: &'static [&'static str];
 
-    /// Converts an accepted name, or returns `ArgError::InvalidValue`.
+    /// Converts an accepted name, or returns `ArgError::InvalidValue("", reason)`.
     fn from_value(value: &str) -> Result<Self, ArgError>;
 }
 

@@ -37,14 +37,14 @@ fn vectors_parse_multiple_occurrences_and_delimiters() {
     );
     assert_eq!(
         Values::try_parse_from(["app", "--numbers", "1"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("numbers"))
     );
     assert_eq!(
         Values::try_parse_from(["app", "--numbers=1,2,3,4"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("numbers"))
     );
     assert_eq!(
         Values::try_parse_from(["app", "--numbers", "bad,2"]),
-        Err(ArgError::InvalidValue)
+        Err(ArgError::InvalidValue("numbers", "invalid number"))
     );
 }

@@ -113,7 +113,7 @@ of the preceding path: `String<N>` is treated as a fixed-capacity string.
 Likewise, paths ending in `Vec` are distinguished by the number of
 angle-bracketed arguments, regardless of the preceding path: `Vec<T>` is
 treated as an allocating vector, and `Vec<T, N>` as a fixed-capacity vector.
-Fixed-capacity strings return `ArgError::CapacityExceeded` if an input or
+Fixed-capacity strings return `ArgError::CapacityExceeded(name)` if an input or
 string default exceeds their capacity in bytes.
 
 Value fields without `short` or `long` are positional; otherwise they are
@@ -121,7 +121,7 @@ options. A boolean without a custom parser is a flag, with a long name inferred
 from the field name unless a short or long name is specified. Scalar value fields are required
 unless wrapped in `Option` or given a default.
 Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
-invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
+invalid defaults return `ArgError::InvalidValue(name, reason)`. Negative numbers can be used
 as positional arguments or option values. An explicitly defined short option
 takes precedence over a positional number with the same spelling.
 
@@ -159,7 +159,7 @@ supports:
 | `default_value_t = expression` | Set a typed default for an absent argument. |
 | `default_value_t` | Use the field type's `Default::default()` for an absent argument. |
 | `value_enum` | Explicitly parse the field as a `ValueEnum`. |
-| `value_parser = expression` | Parse each value using a function or closure returning `Result<T, E>`. |
+| `value_parser = expression` | Parse each value using a function or closure returning `Result<T, &'static str>`. |
 | `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
 | `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
 
@@ -177,17 +177,17 @@ Typed defaults make positional arguments optional and also work with flags,
 defaults to `None`.
 `default_value` and `default_value_t` cannot be used together.
 
-`value_parser` accepts a callable with signature `fn(&str) -> Result<T, E>`,
+`value_parser` accepts a callable with signature `fn(&str) -> Result<T, &'static str>`,
 where `T` is the field type (or the element type of `Option<T>` or `Vec<T>`).
 It also parses `default_value` strings; `default_value_t` is used directly.
-Parser errors become `ArgError::InvalidValue`. It cannot be combined with
+Parser errors become `ArgError::InvalidValue(name, reason)`. It cannot be combined with
 `value_enum`. For example:
 
 ```rust
 use const_args::Parser;
 
-fn parse_port(value: &str) -> Result<u16, core::num::ParseIntError> {
-    value.parse()
+fn parse_port(value: &str) -> Result<u16, &'static str> {
+    value.parse().map_err(|_| "invalid port")
 }
 
 #[derive(Parser)]
@@ -199,6 +199,12 @@ struct Cli {
 assert_eq!(Cli::try_parse_from(["app", "--port", "8080"])?.port, 8080);
 # Ok::<(), const_args::ArgError>(())
 ```
+
+Error argument names are the field names (or `ArgSpec.name` for manually
+defined arguments), not necessarily the spelling used on the command line.
+`UnknownOption` does not include the input option name, which is not
+necessarily static. `UnexpectedOptValue("<unknown>")` uses a placeholder
+when an unexpected positional value has no associated argument.
 
 ```rust
 use const_args::Parser;
@@ -310,9 +316,11 @@ Variant names default to kebab-case; `#[value(name = "...")]` overrides a name.
 Type classification uses field type names, not resolved types: without a custom
 parser, a type alias for a string or numeric primitive is treated as a `ValueEnum`.
 Names must be nonempty and unique. Matching is case-sensitive, and invalid
-values or defaults return `ArgError::InvalidValue`. The generated help lists
+values or defaults return `ArgError::InvalidValue(name, "unknown value")`. The generated help lists
 possible values. `ValueEnum::POSSIBLE_VALUES` and `ValueEnum::from_value` are
 also available directly. Generic enums and variants with fields are unsupported.
+`ValueEnum::from_value` uses an empty argument name because it is called
+independently of any argument; generated parsers replace it with the field name.
 Names starting with `-` cannot be positional arguments; pass them as option
 values using `--option=value`.
 

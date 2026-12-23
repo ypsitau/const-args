@@ -20,7 +20,7 @@ fn derive_parses_unicode_short_option() {
     );
     assert_eq!(
         UnicodeShort::try_parse_from(["app", "-aa"]),
-        Err(ArgError::DuplicateArgument)
+        Err(ArgError::DuplicateArgument("other"))
     );
     assert_eq!(
         UnicodeShort::try_parse_from(["app", "-\u{1f980}x"]),

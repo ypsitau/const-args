@@ -45,19 +45,19 @@ fn numeric_values_defaults_and_subcommands() {
 
 #[test]
 fn numeric_conversion_reports_errors() {
-    for args in [
-        &["app", "not-a-number"][..],
-        &["app", "2147483648"][..],
-        &["app", "1", "--limit", "256"][..],
-        &["app", "1", "--limit", "-1"][..],
-        &["app", "1", "--ratio", "-1bad"][..],
-        &["app", "1", "set", "invalid"][..],
+    for (args, name) in [
+        (&["app", "not-a-number"][..], "count"),
+        (&["app", "2147483648"][..], "count"),
+        (&["app", "1", "--limit", "256"][..], "limit"),
+        (&["app", "1", "--limit", "-1"][..], "limit"),
+        (&["app", "1", "--ratio", "-1bad"][..], "ratio"),
+        (&["app", "1", "set", "invalid"][..], "value"),
     ] {
-        assert_eq!(Numeric::try_parse_from(args.iter().copied()), Err(ArgError::InvalidValue));
+        assert_eq!(Numeric::try_parse_from(args.iter().copied()), Err(ArgError::InvalidValue(name, "invalid number")));
     }
-    assert_eq!(Numeric::try_parse_from(["app", "1", "--ratio", "--limit"]), Err(ArgError::MissingOptValue));
+    assert_eq!(Numeric::try_parse_from(["app", "1", "--ratio", "--limit"]), Err(ArgError::MissingOptValue("ratio")));
     assert_eq!(
         Numeric::try_parse_from(["app", "1", "--limit", "3", "--limit", "4"]),
-        Err(ArgError::DuplicateArgument)
+        Err(ArgError::DuplicateArgument("limit"))
     );
 }

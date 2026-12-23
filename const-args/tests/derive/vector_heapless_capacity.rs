@@ -18,10 +18,10 @@ fn heapless_capacity_and_owned_iterator() {
             .unwrap().values.as_slice(),
         &[1, 2, 3]
     );
-    assert_eq!(Fixed::try_parse_from(["app", "--values", "1,2,3,4"]), Err(ArgError::InvalidValueCount));
+    assert_eq!(Fixed::try_parse_from(["app", "--values", "1,2,3,4"]), Err(ArgError::InvalidValueCount("values")));
     assert_eq!(
         Fixed::try_parse_from(["app", "--values", "1,2", "--values", "3,4"]),
-        Err(ArgError::CapacityExceeded)
+        Err(ArgError::CapacityExceeded("values"))
     );
 }
 
@@ -87,13 +87,13 @@ fn fixed_strings_parse_with_owned_and_borrowed_inputs() {
 
 #[test]
 fn fixed_strings_report_capacity_overflow() {
-    for input in [
-        &["app", "--value", "ééx"][..],
-        &["app", "--value", "ok", "--defaulted", "bad"][..],
-        &["app", "--value", "ok", "--values", "large"][..],
-        &["app", "--value", "ok", "run", "large"][..],
+    for (input, name) in [
+        (&["app", "--value", "ééx"][..], "value"),
+        (&["app", "--value", "ok", "--defaulted", "bad"][..], "defaulted"),
+        (&["app", "--value", "ok", "--values", "large"][..], "values"),
+        (&["app", "--value", "ok", "run", "large"][..], "name"),
     ] {
-        assert_eq!(FixedStrings::try_parse_from(input.iter().copied()), Err(ArgError::CapacityExceeded));
+        assert_eq!(FixedStrings::try_parse_from(input.iter().copied()), Err(ArgError::CapacityExceeded(name)));
     }
 }
 
@@ -105,7 +105,7 @@ struct FixedStringDefault {
 
 #[test]
 fn fixed_string_default_reports_capacity_overflow_only_when_used() {
-    assert_eq!(FixedStringDefault::try_parse_from(["app"]), Err(ArgError::CapacityExceeded));
+    assert_eq!(FixedStringDefault::try_parse_from(["app"]), Err(ArgError::CapacityExceeded("value")));
     assert_eq!(FixedStringDefault::try_parse_from(["app", "--value", "ok"]).unwrap().value.as_str(), "ok");
 }
 
@@ -124,10 +124,10 @@ fn fixed_strings_work_in_alloc_vectors_and_at_zero_capacity() {
     assert_eq!(result.empty.unwrap().as_str(), "");
     assert_eq!(
         StringVector::try_parse_owned_from(["app", "--values=a,éx"]),
-        Err(ArgError::CapacityExceeded)
+        Err(ArgError::CapacityExceeded("values"))
     );
     assert_eq!(
         StringVector::try_parse_from(["app", "--empty=x"]),
-        Err(ArgError::CapacityExceeded)
+        Err(ArgError::CapacityExceeded("empty"))
     );
 }

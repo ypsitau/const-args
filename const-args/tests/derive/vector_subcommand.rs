@@ -26,6 +26,6 @@ fn exact_counts_and_subcommands() {
             command: Some(Command::Run { flags: vec![true, false] }),
         }
     );
-    assert_eq!(Exact::try_parse_from(["app", "--values", "1"]), Err(ArgError::InvalidValueCount));
-    assert_eq!(Exact::try_parse_from(["app", "--values"]), Err(ArgError::MissingOptValue));
+    assert_eq!(Exact::try_parse_from(["app", "--values", "1"]), Err(ArgError::InvalidValueCount("values")));
+    assert_eq!(Exact::try_parse_from(["app", "--values"]), Err(ArgError::MissingOptValue("values")));
 }

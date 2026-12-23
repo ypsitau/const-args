@@ -65,11 +65,11 @@ fn typed_defaults_and_explicit_values() {
     assert_eq!(TypedDefaults::try_parse_owned_from(args.into_iter().map(String::from)).unwrap(), expected);
     assert_eq!(
         TypedDefaults::try_parse_from(["app", "--enabled", "--enabled"]),
-        Err(ArgError::DuplicateArgument)
+        Err(ArgError::DuplicateArgument("enabled"))
     );
     assert_eq!(
         TypedDefaults::try_parse_from(["app", "--count", "bad"]),
-        Err(ArgError::InvalidValue)
+        Err(ArgError::InvalidValue("count", "invalid number"))
     );
 }
 

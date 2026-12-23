@@ -9,7 +9,7 @@ struct InvalidEnumDefault {
 
 #[test]
 fn invalid_enum_default() {
-    assert_eq!(InvalidEnumDefault::try_parse_from(["app"]), Err(ArgError::InvalidValue));
+    assert_eq!(InvalidEnumDefault::try_parse_from(["app"]), Err(ArgError::InvalidValue("mode", "unknown value")));
     assert_eq!(
         InvalidEnumDefault::try_parse_from(["app", "--mode", "fast"]).unwrap().mode,
         Some(Mode::Fast)

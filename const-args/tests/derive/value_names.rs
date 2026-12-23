@@ -27,11 +27,11 @@ fn names_infer_counts_unless_num_args_is_explicit() {
     assert!(Named::try_parse_from(["app", "source", "target"]).unwrap().coordinates.is_empty());
     assert_eq!(
         Named::try_parse_from(["app", "--coordinates", "1", "--label", "test", "source", "target"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("coordinates"))
     );
     assert_eq!(
         Named::try_parse_from(["app", "source"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("paths"))
     );
 }
 
@@ -57,7 +57,7 @@ fn subcommand_value_names_infer_count() {
     );
     assert_eq!(
         Parent::try_parse_from(["app", "run", "--values", "1"]),
-        Err(ArgError::InvalidValueCount)
+        Err(ArgError::InvalidValueCount("values"))
     );
 }
 

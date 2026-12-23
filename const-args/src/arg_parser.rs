@@ -10,11 +10,12 @@ pub enum ArgError {
     #[error("Unknown option")]
     UnknownOption,
 
-    #[error("Unexpected option value")]
-    UnexpectedOptValue,
+    /// The name is `"<unknown>"` for an unexpected positional value.
+    #[error("Unexpected option value: {0}")]
+    UnexpectedOptValue(&'static str),
 
-    #[error("Missing option value")]
-    MissingOptValue,
+    #[error("Missing option value: {0}")]
+    MissingOptValue(&'static str),
 
     #[error("Missing argument")]
     MissingArgument,
@@ -22,17 +23,18 @@ pub enum ArgError {
     #[error("Unknown subcommand")]
     UnknownSubcommand,
 
-    #[error("Duplicate argument")]
-    DuplicateArgument,
+    #[error("Duplicate argument: {0}")]
+    DuplicateArgument(&'static str),
 
-    #[error("Invalid argument value")]
-    InvalidValue,
+    /// The argument name and the reason the value was rejected.
+    #[error("Invalid argument value for {0}: {1}")]
+    InvalidValue(&'static str, &'static str),
 
-    #[error("Invalid number of argument values")]
-    InvalidValueCount,
+    #[error("Invalid number of argument values: {0}")]
+    InvalidValueCount(&'static str),
 
-    #[error("Argument capacity exceeded")]
-    CapacityExceeded,
+    #[error("Argument capacity exceeded: {0}")]
+    CapacityExceeded(&'static str),
 }
 
 //-----------------------------------------------------------------------------
@@ -201,7 +203,7 @@ impl<'p> ParseState<'p> {
         }
         if let Some(arg_spec) = self.arg_spec_expected.take() {
             if arg.starts_with('-') && !(arg_spec.allow_negative_values && is_negative_value(arg)) {
-                return Err(ArgError::MissingOptValue);
+                return Err(ArgError::MissingOptValue(arg_spec.name));
             }
             handler(Arg::OptValue(arg_spec.name, crate::unquote(arg)));
             self.skip_finish = arg_spec.break_parsing;
@@ -235,7 +237,7 @@ impl<'p> ParseState<'p> {
                 self.skip_finish = arg_spec.break_parsing;
                 return Ok(arg_spec.break_parsing);
             } else {
-                return Err(ArgError::UnexpectedOptValue);
+                return Err(ArgError::UnexpectedOptValue(arg_spec.name));
             }
         } else if let Some(arg_spec) = self.negative_positional(arg) {
             if arg_spec.multiple_values {
@@ -294,7 +296,7 @@ impl<'p> ParseState<'p> {
             self.skip_finish = arg_spec.break_parsing;
             return Ok(arg_spec.break_parsing);
         } else {
-            return Err(ArgError::UnexpectedOptValue);
+            return Err(ArgError::UnexpectedOptValue("<unknown>"));
         }
         Ok(false)
     }
@@ -323,7 +325,7 @@ impl<'p> ParseState<'p> {
     {
         let value = crate::unquote(value);
         let added = spec.value_delimiter.map_or(1, |delimiter| value.split(delimiter).count());
-        if added > spec.max_values - count { return Err(ArgError::InvalidValueCount); }
+        if added > spec.max_values - count { return Err(ArgError::InvalidValueCount(spec.name)); }
         if let Some(delimiter) = spec.value_delimiter {
             for value in value.split(delimiter) {
                 handler(if positional { Arg::Positional(spec.name, value) } else { Arg::OptValue(spec.name, value) });
@@ -336,7 +338,7 @@ impl<'p> ParseState<'p> {
 
     fn check_multiple_count(spec: &ArgSpec, count: usize, option: bool) -> Result<(), ArgError> {
         if count < spec.min_values {
-            return Err(if option && count == 0 { ArgError::MissingOptValue } else { ArgError::InvalidValueCount });
+            return Err(if option && count == 0 { ArgError::MissingOptValue(spec.name) } else { ArgError::InvalidValueCount(spec.name) });
         }
         Ok(())
     }
@@ -368,8 +370,8 @@ impl<'p> ParseState<'p> {
         if let Some((spec, count)) = self.multiple_option.take() {
             Self::check_multiple_count(spec, count, true)?;
         }
-        if self.arg_spec_expected.is_some() {
-            return Err(ArgError::MissingOptValue);
+        if let Some(spec) = self.arg_spec_expected {
+            return Err(ArgError::MissingOptValue(spec.name));
         }
         let mut repeat = true;
         if let Some(spec) = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec) {
