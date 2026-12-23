@@ -116,8 +116,8 @@ string default exceeds their capacity in bytes.
 
 Value fields without `short` or `long` are positional; otherwise they are
 options. A boolean is a flag, with a long name inferred from the field name
-unless a short or long name is specified. Value fields are required unless
-wrapped in `Option` or given a default.
+unless a short or long name is specified. Scalar value fields are required
+unless wrapped in `Option` or given a default.
 Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
 invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
 as positional arguments or option values. An explicitly defined short option
@@ -151,7 +151,7 @@ supports:
 | `long = "name"` | Set the long option explicitly. |
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
-| `value_name = "..."` | Set the value placeholder shown for an option. |
+| `value_name = "..."` | Set the value placeholder shown for an option or positional argument. |
 | `value_names = ["...", "..."]` | Set value placeholders and infer the number of values. |
 | `default_value = "..."` | Set the string default for an absent value; not supported for boolean flags. |
 | `default_value_t = expression` | Set a typed default for an absent argument. |
@@ -242,8 +242,8 @@ The remaining `#[command(...)]` attributes are:
 | `subcommand` | A `Parser` struct field or named `Subcommand` variant field | Selects a nested `Subcommand` or `Option` of one. Only one is allowed; it must be the final field and cannot have `#[arg(...)]` attributes. |
 | `name = "..."` | A `Subcommand` enum variant | Overrides its default kebab-case name; names must be nonempty and unique. |
 
-A subcommand field cannot follow an optional positional argument or have
-documentation comments.
+A subcommand field cannot follow an optional positional argument. Its
+documentation comment supplies the short help for the subcommand argument.
 `#[arg(...)]` is not supported on parser types, subcommand variants, or
 subcommand fields; `#[command(...)]` on a `Subcommand` enum itself is not
 supported. Unsupported and duplicate attributes are rejected.
@@ -300,10 +300,10 @@ argument specifications as `ArgParser`s for help printing. Help flags and
 process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
 
-This is a subset of clap, not a compatibility implementation. Repeated scalar
-arguments, type conversion beyond strings, numeric primitives, and `ValueEnum`
-types, tuple variants, multiple lifetimes
-and generic types are not yet supported. `try_parse_owned_from` is not
+This is a subset of clap, not a compatibility implementation. Conversion to
+the field types listed above is supported; arbitrary custom `FromStr`
+conversions are not. Repeated scalar arguments, tuple variants, multiple
+lifetimes and generic parser types are not yet supported. `try_parse_owned_from` is not
 available when the output contains borrowed fields. The macro currently expects
 the dependency to be named `const_args` in the consuming crate. The special
 `--` end-of-options marker is not currently supported.
