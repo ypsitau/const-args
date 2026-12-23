@@ -1,5 +1,7 @@
-use alloc::string::String;
-use const_args::{ArgError, Parser};
+use alloc::{string::String, vec::Vec};
+use const_args::{ArgError, Parser, Subcommand};
+//use heapless::{String as HString, Vec as HVec};
+use heapless as hl;
 
 #[derive(Debug, PartialEq, Parser)]
 struct Fixed {
@@ -46,4 +48,86 @@ fn explicit_counts_accept_capacity_boundary() {
     assert_eq!(args.inclusive.as_slice(), &[3, 4]);
     assert_eq!(args.exclusive.as_slice(), &[5, 6]);
     assert!(args.zero.is_empty());
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct FixedStrings {
+    #[arg(long)]
+    //value: heapless::String<4>,
+    value: hl::String<4>,
+    #[arg(long, default_value = "ok")]
+    defaulted: Option<heapless::String<2>>,
+    #[arg(long, value_delimiter = ',')]
+    values: heapless::Vec<heapless::String<4>, 2>,
+    #[command(subcommand)]
+    command: Option<FixedStringCommand>,
+}
+
+#[derive(Debug, PartialEq, Subcommand)]
+enum FixedStringCommand {
+    Run { name: heapless::String<4> },
+}
+
+#[test]
+fn fixed_strings_parse_with_owned_and_borrowed_inputs() {
+    for owned in [false, true] {
+        let input = ["app", "--value", "éé", "--values", "ab,cd", "run", "name"];
+        let result = if owned {
+            FixedStrings::try_parse_owned_from(input.into_iter().map(String::from))
+        } else {
+            FixedStrings::try_parse_from(input)
+        }.unwrap();
+        assert_eq!(result.value.as_str(), "éé");
+        assert_eq!(result.defaulted.as_ref().unwrap().as_str(), "ok");
+        assert_eq!(result.values[0].as_str(), "ab");
+        assert_eq!(result.values[1].as_str(), "cd");
+        assert!(matches!(result.command, Some(FixedStringCommand::Run { name }) if name.as_str() == "name"));
+    }
+}
+
+#[test]
+fn fixed_strings_report_capacity_overflow() {
+    for input in [
+        &["app", "--value", "ééx"][..],
+        &["app", "--value", "ok", "--defaulted", "bad"][..],
+        &["app", "--value", "ok", "--values", "large"][..],
+        &["app", "--value", "ok", "run", "large"][..],
+    ] {
+        assert_eq!(FixedStrings::try_parse_from(input.iter().copied()), Err(ArgError::CapacityExceeded));
+    }
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct FixedStringDefault {
+    #[arg(long, default_value = "too long")]
+    value: heapless::String<3>,
+}
+
+#[test]
+fn fixed_string_default_reports_capacity_overflow_only_when_used() {
+    assert_eq!(FixedStringDefault::try_parse_from(["app"]), Err(ArgError::CapacityExceeded));
+    assert_eq!(FixedStringDefault::try_parse_from(["app", "--value", "ok"]).unwrap().value.as_str(), "ok");
+}
+
+#[derive(Debug, PartialEq, Parser)]
+struct StringVector {
+    #[arg(long, value_delimiter = ',')]
+    values: Vec<heapless::String<2>>,
+    #[arg(long)]
+    empty: Option<heapless::String<0>>,
+}
+
+#[test]
+fn fixed_strings_work_in_alloc_vectors_and_at_zero_capacity() {
+    let result = StringVector::try_parse_owned_from(["app", "--values=a,é", "--empty="]).unwrap();
+    assert_eq!(result.values.iter().map(|value| value.as_str()).collect::<Vec<_>>(), ["a", "é"]);
+    assert_eq!(result.empty.unwrap().as_str(), "");
+    assert_eq!(
+        StringVector::try_parse_owned_from(["app", "--values=a,éx"]),
+        Err(ArgError::CapacityExceeded)
+    );
+    assert_eq!(
+        StringVector::try_parse_from(["app", "--empty=x"]),
+        Err(ArgError::CapacityExceeded)
+    );
 }

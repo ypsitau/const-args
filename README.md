@@ -77,8 +77,8 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
   subcommands must also support owned parsing.
 
 Neither parsing method collects the iterator. Borrowed parsing works in
-`no_std` without `alloc`; `String` output fields allocate when copied. For an
-owned output type, `try_parse_from` also accepts borrowed input.
+`no_std` without `alloc`; `alloc::string::String` output fields allocate when
+copied. For an owned output type, `try_parse_from` also accepts borrowed input.
 
 ### Field types
 
@@ -90,6 +90,7 @@ supported in named `Subcommand` variant fields.
 | `bool` | Boolean flag. |
 | `&'a str` | Borrowed string; `'a` must be the struct or enum's lifetime parameter. |
 | `String` | Owned string; requires `alloc` in the consuming crate. |
+| `heapless::String<N>` | Owned UTF-8 string with capacity `N` bytes; requires `heapless` in the consuming crate. |
 | `u8`, `u16`, `u32`, `u64`, `u128`, `usize` | Unsigned integers. |
 | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | Signed integers. |
 | `f32`, `f64` | Floating-point numbers. |
@@ -100,10 +101,12 @@ supported in named `Subcommand` variant fields.
 | `Command` or `Option<Command>` | Subcommand field marked with `#[command(subcommand)]`, where `Command` derives `Subcommand`. |
 
 For `Vec<T>` and `heapless::Vec<T, N>`, `T` can be `bool`, `&'a str`,
-`String`, any numeric type listed above, or a `ValueEnum` type. Type
+`String`, `heapless::String<N>`, any numeric type listed above, or a `ValueEnum` type. Type
 classification is based on the written type name, not the resolved type, so
 aliases for built-in types are treated as `ValueEnum` types. The
 `#[arg(value_enum)]` attribute explicitly selects `ValueEnum` conversion.
+Fixed-capacity strings return `ArgError::CapacityExceeded` if an input or
+string default exceeds their capacity in bytes.
 
 Value fields without `short` or `long` are positional; otherwise they are
 options. A boolean is a flag, with a long name inferred from the field name

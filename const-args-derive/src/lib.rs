@@ -326,6 +326,12 @@ fn is_str_ref(ty: &Type) -> bool {
     matches!(ty, Type::Reference(r) if r.mutability.is_none() && is_type(&r.elem, "str"))
 }
 
+fn is_fixed_string(ty: &Type) -> bool {
+    matches!(ty, Type::Path(path) if path.qself.is_none()
+        && path.path.segments.last().is_some_and(|segment|
+            segment.ident == "String" && matches!(&segment.arguments, PathArguments::AngleBracketed(args) if args.args.len() == 1)))
+}
+
 fn is_numeric(ty: &Type) -> bool {
     [
         "u8", "u16", "u32", "u64", "u128", "usize",
@@ -757,6 +763,9 @@ fn body(
             };
             let value = if *value_enum {
                 quote!(<#inner as ::const_args::ValueEnum>::from_value(value))
+            } else if is_fixed_string(inner) {
+                quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(value)
+                    .map_err(|_| ::const_args::ArgError::CapacityExceeded))
             } else if is_numeric(inner) || is_type(inner, "bool") {
                 quote!(<#inner as ::core::str::FromStr>::from_str(value)
                     .map_err(|_| ::const_args::ArgError::InvalidValue))
@@ -800,17 +809,22 @@ fn body(
                 quote!(::const_args::Arg::Positional(#name, value))
             };
             let parse_value = if *value_enum {
-                Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)))
+                Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)
+                    .map_err(|_| ::const_args::ArgError::InvalidValue)))
+            } else if is_fixed_string(inner) {
+                Some(quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(value)
+                    .map_err(|_| ::const_args::ArgError::CapacityExceeded)))
             } else if is_numeric(inner) {
-                Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)))
+                Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)
+                    .map_err(|_| ::const_args::ArgError::InvalidValue)))
             } else {
                 None
             };
             let convert = if let Some(parse_value) = parse_value {
                 quote!(match #parse_value {
                     Ok(value) => Some(value),
-                    Err(_) => {
-                        __const_args_error.get_or_insert(::const_args::ArgError::InvalidValue);
+                    Err(error) => {
+                        __const_args_error.get_or_insert(error);
                         None
                     }
                 })
@@ -824,6 +838,9 @@ fn body(
             let default = match &opts.default_value {
                 Some(DefaultValue::String(value)) => Some(if *value_enum {
                     quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
+                } else if is_fixed_string(inner) {
+                    quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(#value)
+                        .map_err(|_| ::const_args::ArgError::CapacityExceeded)?)
                 } else if is_numeric(inner) {
                     quote!(<#inner as ::core::str::FromStr>::from_str(#value)
                         .map_err(|_| ::const_args::ArgError::InvalidValue)?)
