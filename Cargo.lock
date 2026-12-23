@@ -10,7 +10,7 @@ checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "const-args"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "const-args-derive",
  "embassy-futures",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "const-args-derive"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "proc-macro2",
  "quote",

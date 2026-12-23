@@ -60,7 +60,7 @@ input. Escape sequences and shell expansions are not interpreted. The public
 Enable the optional `derive` feature to generate parsers with clap-style names:
 
 ```toml
-const-args = { version = "0.0.2", features = ["derive"] }
+const-args = { version = "0.0.4", features = ["derive"] }
 ```
 
 ```rust
