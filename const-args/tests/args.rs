@@ -4,35 +4,32 @@ extern crate alloc;
 
 use const_args::{unquote, Args};
 
+fn render_args(line: &str) -> alloc::string::String {
+    let mut result = alloc::string::String::new();
+    for arg in Args::new(line) {
+        if !result.is_empty() { result.push(' '); }
+        result.push('[');
+        result.push_str(arg);
+        result.push(']');
+    }
+    result
+}
+
 #[test]
 fn args_test() {
-    let cases = [
-        (r#"arg1 arg2 "arg 3""#, r#"[arg1] [arg2] ["arg 3"]"#),
-        (r#"  echo "hello world" "" tail  "#, r#"[echo] ["hello world"] [""] [tail]"#),
-        (r#"first "second third"#, r#"[first] ["second third]"#),
-        (r#"unclosed "quote test"#, r#"[unclosed] ["quote test]"#),
-        (r#"mixed "quotes" test"#, r#"[mixed] ["quotes"] [test]"#),
-        (r#"no quotes here"#, r#"[no] [quotes] [here]"#),
-        (r#""  quote  ""#, r#"["  quote  "]"#),
-        (r#"trailing space "#, r#"[trailing] [space]"#),
-        (r#"leading space"#, r#"[leading] [space]"#),
-        (r#""abcdefg"hijkl"#, r#"["abcdefg"hijkl]"#),
-        (r#""abcdefg"hijkl hoge"#, r#"["abcdefg"hijkl] [hoge]"#),
-        (r#""abcdefg"hijkl " hoge  ""#, r#"["abcdefg"hijkl] [" hoge  "]"#),
-        (r#""abcdefg"hijkl " hoge  "AAA"#, r#"["abcdefg"hijkl] [" hoge  "AAA]"#),
-    ];
-    let mut result = alloc::string::String::new();
-    for (line, expected) in cases {
-        let mut args = Args::new(line);
-        result.clear();
-        while let Some(arg) = args.next() {
-            if !result.is_empty() { result.push(' '); }
-            result.push('[');
-            result.push_str(arg);
-            result.push(']');
-        }
-        assert_eq!(result, expected);
-    }
+    assert_eq!(render_args(r#"arg1 arg2 "arg 3""#), r#"[arg1] [arg2] ["arg 3"]"#);
+    assert_eq!(render_args(r#"  echo "hello world" "" tail  "#), r#"[echo] ["hello world"] [""] [tail]"#);
+    assert_eq!(render_args(r#"first "second third"#), r#"[first] ["second third]"#);
+    assert_eq!(render_args(r#"unclosed "quote test"#), r#"[unclosed] ["quote test]"#);
+    assert_eq!(render_args(r#"mixed "quotes" test"#), r#"[mixed] ["quotes"] [test]"#);
+    assert_eq!(render_args(r#"no quotes here"#), r#"[no] [quotes] [here]"#);
+    assert_eq!(render_args(r#""  quote  ""#), r#"["  quote  "]"#);
+    assert_eq!(render_args(r#"trailing space "#), r#"[trailing] [space]"#);
+    assert_eq!(render_args(r#"leading space"#), r#"[leading] [space]"#);
+    assert_eq!(render_args(r#""abcdefg"hijkl"#), r#"["abcdefg"hijkl]"#);
+    assert_eq!(render_args(r#""abcdefg"hijkl hoge"#), r#"["abcdefg"hijkl] [hoge]"#);
+    assert_eq!(render_args(r#""abcdefg"hijkl " hoge  ""#), r#"["abcdefg"hijkl] [" hoge  "]"#);
+    assert_eq!(render_args(r#""abcdefg"hijkl " hoge  "AAA"#), r#"["abcdefg"hijkl] [" hoge  "AAA]"#);
 }
 
 #[test]
