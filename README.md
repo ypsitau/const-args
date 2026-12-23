@@ -82,16 +82,33 @@ owned output type, `try_parse_from` also accepts borrowed input.
 
 ### Field types
 
-Supported fields are `bool`, `&str`, `String`, numeric primitives (`u8` through
-`u128`, `usize`, `i8` through `i128`, `isize`, `f32`, and `f64`), and
-`Option` of a string or numeric type. Other named types are treated as
-`ValueEnum` types and must implement that trait; they may also be wrapped in
-`Option`. `Vec<T>` and `heapless::Vec<T, N>` accept multiple values of these
-types, including `bool`. `#[arg(value_enum)]` remains available for explicitly selecting that
-conversion. Value fields without `short` or `long`
-are positional; otherwise they are options. A boolean is a flag, with a long
-name inferred from the field name unless a short or long name is specified.
-Value fields are required unless wrapped in `Option` or given a default.
+`#[derive(Parser)]` recognizes the following field types. The same types are
+supported in named `Subcommand` variant fields.
+
+| Field type | Behavior |
+| --- | --- |
+| `bool` | Boolean flag. |
+| `&'a str` | Borrowed string; `'a` must be the struct or enum's lifetime parameter. |
+| `String` | Owned string; requires `alloc` in the consuming crate. |
+| `u8`, `u16`, `u32`, `u64`, `u128`, `usize` | Unsigned integers. |
+| `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | Signed integers. |
+| `f32`, `f64` | Floating-point numbers. |
+| A type implementing `ValueEnum` | Enumerated value, matched by name. |
+| `Option<T>` | Optional string, numeric, or `ValueEnum` value. `Option<bool>` and `Option<Vec<...>>` are not supported. |
+| `Vec<T>` | Multiple values; requires `alloc` in the consuming crate. |
+| `heapless::Vec<T, N>` | Multiple values with a fixed capacity; requires `heapless` in the consuming crate. |
+| `Command` or `Option<Command>` | Subcommand field marked with `#[command(subcommand)]`, where `Command` derives `Subcommand`. |
+
+For `Vec<T>` and `heapless::Vec<T, N>`, `T` can be `bool`, `&'a str`,
+`String`, any numeric type listed above, or a `ValueEnum` type. Type
+classification is based on the written type name, not the resolved type, so
+aliases for built-in types are treated as `ValueEnum` types. The
+`#[arg(value_enum)]` attribute explicitly selects `ValueEnum` conversion.
+
+Value fields without `short` or `long` are positional; otherwise they are
+options. A boolean is a flag, with a long name inferred from the field name
+unless a short or long name is specified. Value fields are required unless
+wrapped in `Option` or given a default.
 Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
 invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
 as positional arguments or option values. An explicitly defined short option
