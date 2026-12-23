@@ -105,6 +105,12 @@ For `Vec<T>` and `heapless::Vec<T, N>`, `T` can be `bool`, `&'a str`,
 classification is based on the written type name, not the resolved type, so
 aliases for built-in types are treated as `ValueEnum` types. The
 `#[arg(value_enum)]` attribute explicitly selects `ValueEnum` conversion.
+For paths ending in `String`, the derive macro distinguishes `String` from
+`String<N>` by the presence of a single angle-bracketed argument, regardless
+of the preceding path: `String<N>` is treated as a fixed-capacity string.
+Likewise, paths ending in `Vec` are distinguished by the number of
+angle-bracketed arguments, regardless of the preceding path: `Vec<T>` is
+treated as an allocating vector, and `Vec<T, N>` as a fixed-capacity vector.
 Fixed-capacity strings return `ArgError::CapacityExceeded` if an input or
 string default exceeds their capacity in bytes.
 
