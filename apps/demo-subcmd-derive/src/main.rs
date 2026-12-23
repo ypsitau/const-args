@@ -19,6 +19,7 @@ struct Args<'a> {
     /// Value 2
     #[arg(short = 'w', long)]
     value2: Option<&'a str>,
+    /// Subcommand to execute
     #[command(subcommand)]
     subcmd: Option<Subcmd<'a>>,
 }

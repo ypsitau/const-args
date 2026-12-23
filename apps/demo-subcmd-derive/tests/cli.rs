@@ -15,7 +15,7 @@ fn parses_add_and_remove() {
         assert!(stdout.contains("cmd_name:"));
         assert!(stdout.contains("flag2: true"));
         assert!(stdout.contains("value1: Some(\"parent\")"));
-        assert!(stdout.contains(&format!("args_sub: Some({variant}")));
+        assert!(stdout.contains(&format!("subcmd: Some({variant}")));
         assert!(stdout.contains(&format!("{flag}: true")));
         assert!(stdout.contains(&format!("{value}: Some(\"child\")")));
     }
@@ -30,7 +30,7 @@ fn subcommand_is_optional() {
     assert!(output.status.success());
     let stdout = std::str::from_utf8(&output.stdout).unwrap();
     assert!(stdout.contains("flag1: true"));
-    assert!(stdout.contains("args_sub: None"));
+    assert!(stdout.contains("subcmd: None"));
 }
 
 #[test]
@@ -51,6 +51,20 @@ fn displays_top_level_and_subcommand_help() {
         assert!(stderr.contains(expected));
         assert!(!stderr.contains(absent));
     }
+}
+
+#[test]
+fn displays_subcommand_argument_in_top_level_help() {
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-subcmd-derive"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    assert!(
+        stderr.contains("Arguments:\n  SUBCMD  Subcommand to execute"),
+        "{stderr}"
+    );
 }
 
 #[test]

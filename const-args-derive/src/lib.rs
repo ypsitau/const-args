@@ -427,6 +427,7 @@ struct FieldInfo<'a> {
     flag: bool,
     value_enum: bool,
     collection: Option<Collection<'a>>,
+    subcommand_help: Option<String>,
     options: Options,
 }
 
@@ -447,14 +448,20 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
         let ident = field.ident.as_ref().unwrap();
         let name = ident.to_string();
         let mut options = options(&field.attrs, name.strip_prefix("r#").unwrap_or(&name))?;
-        if let Some((help, long_help)) = doc_comment(&field.attrs) {
-            if options.help.is_none() {
-                options.help = Some(help);
+        let doc = doc_comment(&field.attrs);
+        let subcommand_help = if options.subcommand {
+            doc.map(|(help, _)| help)
+        } else {
+            if let Some((help, long_help)) = doc {
+                if options.help.is_none() {
+                    options.help = Some(help);
+                }
+                if options.long_help.is_none() {
+                    options.long_help = long_help;
+                }
             }
-            if options.long_help.is_none() {
-                options.long_help = long_help;
-            }
-        }
+            None
+        };
         if options.name.is_some() {
             return Err(syn::Error::new_spanned(
                 field,
@@ -544,6 +551,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             flag,
             value_enum,
             collection,
+            subcommand_help,
             options,
         });
     }
@@ -578,6 +586,7 @@ fn body(
             flag,
             value_enum,
             collection,
+            subcommand_help,
             options: opts,
             ..
         } = f;
@@ -591,11 +600,14 @@ fn body(
                     "an optional positional argument cannot precede a subcommand",
                 ));
             }
-            let spec = if *optional {
-                quote!(::const_args::ArgSpec::sub_command().optional())
-            } else {
-                quote!(::const_args::ArgSpec::sub_command())
-            };
+            let value_name = kebab(&ident.to_string()).to_uppercase();
+            let mut spec = quote!(::const_args::ArgSpec::sub_command().value_name(#value_name));
+            if *optional {
+                spec = quote!(#spec.optional());
+            }
+            if let Some(help) = subcommand_help {
+                spec = quote!(#spec.help(#help));
+            }
             specs.push(spec);
             declarations.push(quote!(let mut #local: ::core::option::Option<usize> = None;));
             arms.push(quote!(::const_args::Arg::SubCommand(value) => {
@@ -1279,6 +1291,19 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn subcommand_field_allows_doc_comments() {
+        let input: DeriveInput = syn::parse_quote! {
+            struct Args {
+                /// Select a subcommand.
+                #[command(subcommand)]
+                command: Commands,
+            }
+        };
+        let expanded = expand_parser(&input).unwrap().to_string();
+        assert!(expanded.contains("Select a subcommand."));
     }
 
     #[test]
