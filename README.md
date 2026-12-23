@@ -30,6 +30,31 @@ cargo run -p demo-subcmd-derive -- -f add --avalue1 example
 cargo run -p demo-subcmd-derive -- remove --help
 ```
 
+## Splitting a command line with `Args`
+
+`Args::new` turns a command-line string into an iterator of borrowed `&str`
+tokens without allocating. This is useful when input comes from a serial
+console rather than the operating system.
+
+```rust
+use const_args::Args;
+
+let mut args = Args::new(r#"app --name "hello world""#);
+assert_eq!(args.next(), Some("app"));
+assert_eq!(args.next(), Some("--name"));
+assert_eq!(args.next(), Some(r#""hello world""#));
+assert_eq!(args.next(), None);
+```
+
+Whitespace separates tokens except inside single or double quotes. Quotes are
+preserved in the returned slices; an unclosed quote extends to the end of the
+input. Escape sequences and shell expansions are not interpreted. The public
+`unquote` function removes matching quotes surrounding an entire token, and
+`ArgParser` applies it to argument values.
+
+`Args` can be passed directly to `ArgParser::parse` or a derive-generated
+`try_parse_from`. By default, the first token is treated as the command name.
+
 ## Derive
 
 Enable the optional `derive` feature to generate parsers with clap-style names:
