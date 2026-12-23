@@ -125,22 +125,65 @@ fn test_parse() {
 }
 
 #[test]
-fn short_options_match_exactly_one_character() {
+fn short_options_support_groups_and_attached_values() {
     const ARG_SPECS: &[ArgSpec] = &[
         ArgSpec::opt_flag("ascii").short('a'),
+        ArgSpec::opt_flag("other").short('b'),
         ArgSpec::opt_value("unicode").short('\u{1f980}'),
-        ArgSpec::opt_flag("no-short"),
     ];
     const ARG_PARSER_SPEC: ArgParserSpec = ArgParserSpec::new(ARG_SPECS);
     let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
-    let mut found = false;
-    parser.parse(["cmd", "-a", "-\u{1f980}", "value"], |arg| {
-        if matches!(arg, Arg::OptValue("unicode", "value")) { found = true; }
+    for input in [
+        &["cmd", "-ab\u{1f980}", "value"][..],
+        &["cmd", "-ab\u{1f980}value"][..],
+        &["cmd", "-ab\u{1f980}=value"][..],
+    ] {
+        let mut events = alloc::vec::Vec::new();
+        parser.parse(input.iter().copied(), |arg| events.push(arg)).unwrap();
+        assert_eq!(events, [
+            Arg::Command("cmd"), Arg::OptFlag("ascii"), Arg::OptFlag("other"),
+            Arg::OptValue("unicode", "value"),
+        ]);
+    }
+    let mut value = None;
+    parser.parse(["cmd", "-\u{1f980}="], |arg| {
+        if let Arg::OptValue(_, found) = arg { value = Some(found); }
     }).unwrap();
-    assert!(found);
-    for arg in ["-", "-ab", "-\u{1f980}a"] {
+    assert_eq!(value, Some(""));
+    let mut matched = 0;
+    parser.parse_each(["cmd", "-ab\u{1f980}-42"], |arg| {
+        if matches!(arg, Arg::OptFlag("ascii") | Arg::OptFlag("other") | Arg::OptValue("unicode", "-42")) {
+            matched += 1;
+        }
+    }).unwrap();
+    assert_eq!(matched, 3);
+    for arg in ["-", "-az"] {
         assert_eq!(parser.parse(["cmd", arg], |_| {}), Err(ArgError::UnknownOption));
     }
+    assert_eq!(parser.parse(["cmd", "-ab\u{1f980}"], |_| {}), Err(ArgError::MissingOptValue));
+}
+
+#[test]
+fn grouped_short_options_preserve_multiple_values_and_break_parsing() {
+    const SPECS: &[ArgSpec] = &[
+        ArgSpec::opt_flag("flag").short('f'),
+        ArgSpec::opt_value("items").short('i').num_args(2, 3).value_delimiter(','),
+        ArgSpec::opt_flag("stop").short('s').break_parsing(),
+    ];
+    const SPEC: ArgParserSpec = ArgParserSpec::new(SPECS);
+    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let mut values = alloc::vec::Vec::new();
+    parser.parse(["app", "-fia,b", "c"], |arg| {
+        if let Arg::OptValue(_, value) = arg { values.push(value); }
+    }).unwrap();
+    assert_eq!(values, ["a", "b", "c"]);
+    assert_eq!(parser.parse(["app", "-fi=a"], |_| {}), Err(ArgError::InvalidValueCount));
+    assert_eq!(parser.parse(["app", "-fi=a,b,c,d"], |_| {}), Err(ArgError::InvalidValueCount));
+    let mut args = ["app", "-fsx", "remaining"].into_iter();
+    let mut events = alloc::vec::Vec::new();
+    parser.parse(&mut args, |arg| events.push(arg)).unwrap();
+    assert_eq!(events, [Arg::Command("app"), Arg::OptFlag("flag"), Arg::OptFlag("stop")]);
+    assert_eq!(args.next(), Some("remaining"));
 }
 
 #[test]

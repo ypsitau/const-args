@@ -134,7 +134,12 @@ supports:
 | `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
 | `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
 
-Short options use one character; the manual API sets them with `.short('x')`.
+Short option names use one character; the manual API sets them with `.short('x')`.
+Short options can be combined, for example `-abc`. A value-taking option ends
+the group and accepts the remainder as its value (`-abovalue` or `-abo=value`),
+or takes the next argument if no remainder is present (`-abo value`).
+When an option uses `break_parsing`, any remaining characters in that same
+group are discarded along with the consumed argument.
 The default help printer displays `help`, not field `long_help`.
 
 Typed defaults make positional arguments optional and also work with flags,

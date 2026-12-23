@@ -4,13 +4,23 @@ use const_args::{ArgError, Parser};
 struct UnicodeShort {
     #[arg(short = '\u{1f980}')]
     flag: bool,
+    #[arg(short = 'a')]
+    other: bool,
 }
 
 #[test]
 fn derive_parses_unicode_short_option() {
     assert_eq!(
         UnicodeShort::try_parse_from(["app", "-\u{1f980}"]).unwrap(),
-        UnicodeShort { flag: true }
+        UnicodeShort { flag: true, other: false }
+    );
+    assert_eq!(
+        UnicodeShort::try_parse_from(["app", "-\u{1f980}a"]).unwrap(),
+        UnicodeShort { flag: true, other: true }
+    );
+    assert_eq!(
+        UnicodeShort::try_parse_from(["app", "-aa"]),
+        Err(ArgError::DuplicateArgument)
     );
     assert_eq!(
         UnicodeShort::try_parse_from(["app", "-\u{1f980}x"]),

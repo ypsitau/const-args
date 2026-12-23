@@ -16,6 +16,20 @@ fn parses_hello_arguments() {
 }
 
 #[test]
+fn parses_combined_short_options() {
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-hello-derive"))
+        .args(["-fgvexample", "first"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(stdout.contains("flag1: true"));
+    assert!(stdout.contains("flag2: true"));
+    assert!(stdout.contains("value1: Some(\"example\")"));
+    assert!(stdout.contains("arg1: Some(\"first\")"));
+}
+
+#[test]
 fn displays_help() {
     let output = Command::new(env!("CARGO_BIN_EXE_demo-hello-derive"))
         .arg("--help")

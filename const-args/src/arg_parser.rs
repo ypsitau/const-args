@@ -248,22 +248,36 @@ impl<'p> ParseState<'p> {
             return Ok(arg_spec.break_parsing);
         } else if let Some(short) = arg.strip_prefix('-') {
             let mut chars = short.chars();
-            let short = match (chars.next(), chars.next()) {
-                (Some(short), None) => short,
-                _ => return Err(ArgError::UnknownOption),
-            };
-            let arg_spec = arg_specs.iter().find(|spec| spec.short == Some(short))
-                .ok_or(ArgError::UnknownOption)?;
-            if arg_spec.is_opt_value() {
-                if arg_spec.multiple_values {
-                    return Ok(self.continue_multiple_option(arg_spec, 0));
-                } else {
+            if short.is_empty() { return Err(ArgError::UnknownOption); }
+            while let Some(short) = chars.next() {
+                let arg_spec = arg_specs.iter().find(|spec| spec.short == Some(short))
+                    .ok_or(ArgError::UnknownOption)?;
+                if arg_spec.is_opt_value() {
+                    let remaining = chars.as_str();
+                    let value = if remaining.is_empty() {
+                        None
+                    } else {
+                        Some(remaining.strip_prefix('=').unwrap_or(remaining))
+                    };
+                    if arg_spec.multiple_values {
+                        let count = if let Some(value) = value {
+                            Self::emit_multiple(arg_spec, 0, value, false, handler)?
+                        } else { 0 };
+                        return Ok(self.continue_multiple_option(arg_spec, count));
+                    }
+                    if let Some(value) = value {
+                        handler(Arg::OptValue(arg_spec.name, crate::unquote(value)));
+                        self.skip_finish = arg_spec.break_parsing;
+                        return Ok(arg_spec.break_parsing);
+                    }
                     self.arg_spec_expected = Some(arg_spec);
+                    return Ok(false);
                 }
-            } else {
                 handler(Arg::OptFlag(arg_spec.name));
-                self.skip_finish = arg_spec.break_parsing;
-                return Ok(arg_spec.break_parsing);
+                if arg_spec.break_parsing {
+                    self.skip_finish = true;
+                    return Ok(true);
+                }
             }
         } else if let Some(arg_spec) = self.next_positional() {
             let value = crate::unquote(arg);
