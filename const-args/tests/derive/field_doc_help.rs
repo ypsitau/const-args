@@ -12,7 +12,8 @@ struct DocHelp<'a> {
     ///
     /// Uses an existing path.
     #[arg(long, help = "Explicit help takes precedence.")]
-    output: Option<&'a str>,
+    output_file: Option<&'a str>,
+    input_path: &'a str,
     #[arg(long, long_help = "Explicit long help.")]
     explicit: bool,
 }
@@ -30,6 +31,8 @@ fn field_doc_comments_supply_help_text() {
     assert!(output.contains("Explicit help takes precedence."));
     assert!(!output.contains("Explicit long help."));
     assert!(!output.contains("Uses an existing path."));
+    assert!(output.contains("--output-file <OUTPUT-FILE>"), "{output}");
+    assert!(output.contains("INPUT-PATH"), "{output}");
 
     struct LongHelpPrinter(String);
 
@@ -44,7 +47,6 @@ fn field_doc_comments_supply_help_text() {
         async fn arg_spec_option(
             &mut self,
             spec: &const_args::ArgSpec,
-            _value_name_default: &str,
             _max_long_len: usize,
             _max_value_name_len: usize,
         ) -> Result<(), Self::Error> {

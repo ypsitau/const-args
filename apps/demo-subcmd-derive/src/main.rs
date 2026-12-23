@@ -20,12 +20,12 @@ struct Args<'a> {
     #[arg(short = 'w', long)]
     value2: Option<&'a str>,
     #[command(subcommand)]
-    args_sub: Option<ArgsSub<'a>>,
+    subcmd: Option<Subcmd<'a>>,
 }
 
 #[derive(Debug, Subcommand)]
 #[allow(dead_code)]
-enum ArgsSub<'a> {
+enum Subcmd<'a> {
     Add {
         /// Show help for the add subcommand
         #[arg(short = 'h', long)]
@@ -72,13 +72,13 @@ fn main() {
         return;
     }
 
-    let subcommand_help = match &parsed.args_sub {
-        Some(ArgsSub::Add { help: true, .. }) => Some("add"),
-        Some(ArgsSub::Remove { help: true, .. }) => Some("remove"),
+    let subcommand_help = match &parsed.subcmd {
+        Some(Subcmd::Add { help: true, .. }) => Some("add"),
+        Some(Subcmd::Remove { help: true, .. }) => Some("remove"),
         _ => None,
     };
     if let Some(name) = subcommand_help {
-        ArgsSub::command_for(name)
+        Subcmd::command_for(name)
             .expect("known subcommand")
             .print_help_std(&mut std::io::stderr())
             .unwrap();

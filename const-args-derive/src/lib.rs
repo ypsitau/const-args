@@ -721,9 +721,11 @@ fn body(
         if let Some(long_help) = &opts.long_help {
             spec = quote!(#spec.long_help(#long_help));
         }
-        if let Some(value_name) = &opts.value_name {
-            spec = quote!(#spec.value_name(#value_name));
-        }
+        let value_name = opts
+            .value_name
+            .clone()
+            .unwrap_or_else(|| kebab(&name).to_uppercase());
+        spec = quote!(#spec.value_name(#value_name));
         if let Some(value_names) = &opts.value_names {
             spec = quote!(#spec.value_names(&[#(#value_names),*]));
         }

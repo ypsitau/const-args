@@ -216,14 +216,18 @@ impl ArgSpec {
     }
 
     fn positional_name_width(&self) -> usize {
-        if self.value_names.is_empty() { self.name.len() } else { self.value_names_width() + 2 }
+        if !self.value_names.is_empty() {
+            self.value_names_width() + 2
+        } else if self.value_name.is_empty() {
+            self.name.len()
+        } else {
+            self.value_name.len()
+        }
     }
 
-    fn option_value_name_width(&self, default: &str) -> usize {
+    fn option_value_name_width(&self) -> usize {
         if !self.value_names.is_empty() {
             self.value_names_width()
-        } else if self.value_name.is_empty() {
-            default.len()
         } else {
             self.value_name.len()
         }
@@ -357,12 +361,11 @@ pub struct ArgParserSpec {
     author: &'static str,
     about: &'static str,
     long_about: &'static str,
-    value_name_default: &'static str,
 }
 
 impl ArgParserSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
-        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "", value_name_default: "VALUE" }
+        Self { arg_specs, name: "", version: "", author: "", about: "", long_about: "" }
     }
 
     pub const fn name(mut self, name: &'static str) -> Self {
@@ -387,11 +390,6 @@ impl ArgParserSpec {
 
     pub const fn long_about(mut self, long_about: &'static str) -> Self {
         self.long_about = long_about;
-        self
-    }
-
-    pub const fn value_name(mut self, value_name: &'static str) -> Self {
-        self.value_name_default = value_name;
         self
     }
 }
@@ -457,7 +455,7 @@ pub trait ArgPrinter {
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_positional()) {
                 self.text(" ").await?;
                 if arg_spec.value_names.is_empty() {
-                    self.text(arg_spec.name).await?;
+                    self.text(if arg_spec.value_name.is_empty() { arg_spec.name } else { arg_spec.value_name }).await?;
                 } else {
                     self.arg_spec_value_names(arg_spec).await?;
                 }
@@ -493,10 +491,10 @@ pub trait ArgPrinter {
             self.heading("Options").await?;
             let max_long_len = arg_parser_spec.arg_specs.iter().map(|arg_spec| { arg_spec.long.len() }).max().unwrap_or(0);
             let max_value_name_len = arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_opt_value()).map(|arg_spec|
-                arg_spec.option_value_name_width(arg_parser_spec.value_name_default)).max().unwrap_or(0);
+                arg_spec.option_value_name_width()).max().unwrap_or(0);
             for arg_spec in arg_parser_spec.arg_specs.iter().filter(|arg_spec| arg_spec.is_option()) {
                 self.begin_entry().await?;
-                self.arg_spec_option(arg_spec, arg_parser_spec.value_name_default, max_long_len, max_value_name_len).await?;
+                self.arg_spec_option(arg_spec, max_long_len, max_value_name_len).await?;
                 self.end_entry().await?;
             }
             *proceeded = true;
@@ -529,7 +527,7 @@ pub trait ArgPrinter {
     fn arg_spec_positional(&mut self, arg_spec: &ArgSpec, max_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
             if arg_spec.value_names.is_empty() {
-                self.text(arg_spec.name).await?;
+                self.text(if arg_spec.value_name.is_empty() { arg_spec.name } else { arg_spec.value_name }).await?;
             } else {
                 self.arg_spec_value_names(arg_spec).await?;
             }
@@ -545,7 +543,7 @@ pub trait ArgPrinter {
         }
     }
 
-    fn arg_spec_option(&mut self, arg_spec: &ArgSpec, value_name_default: &str, max_long_len: usize, max_value_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
+    fn arg_spec_option(&mut self, arg_spec: &ArgSpec, max_long_len: usize, max_value_name_len: usize) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
             if let Some(short) = arg_spec.short {
                 self.text("-").await?;
@@ -568,15 +566,13 @@ pub trait ArgPrinter {
             let padding_len = padding_len + if arg_spec.is_opt_value() {
                 self.text(" ").await?;
                 if arg_spec.value_names.is_empty() {
-                    let value_name = if arg_spec.value_name.is_empty()
-                        { value_name_default } else { arg_spec.value_name };
                     self.text("<").await?;
-                    self.text(value_name).await?;
+                    self.text(arg_spec.value_name).await?;
                     self.text(">").await?;
                 } else {
                     self.arg_spec_value_names(arg_spec).await?;
                 }
-                max_value_name_len - arg_spec.option_value_name_width(value_name_default)
+                max_value_name_len - arg_spec.option_value_name_width()
             } else {
                 2 + max_value_name_len + 1
             };
