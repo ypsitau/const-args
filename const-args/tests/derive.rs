@@ -26,6 +26,7 @@ mod derive {
     mod value_enum_arguments;
     mod value_enum_defaults;
     mod value_names;
+    mod value_parser;
     mod vector_borrowed_heapless;
     mod vector_delimiter;
     mod vector_heapless_capacity;

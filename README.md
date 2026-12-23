@@ -95,15 +95,17 @@ supported in named `Subcommand` variant fields.
 | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | Signed integers. |
 | `f32`, `f64` | Floating-point numbers. |
 | A type implementing `ValueEnum` | Enumerated value, matched by name. |
-| `Option<T>` | Optional string, numeric, or `ValueEnum` value. `Option<bool>` and `Option<Vec<...>>` are not supported. |
+| A type with `#[arg(value_parser = ...)]` | Value converted by the specified callable. |
+| `Option<T>` | Optional value. `Option<bool>` requires a custom `value_parser`; `Option<Vec<...>>` is not supported. |
 | `Vec<T>` | Multiple values; requires `alloc` in the consuming crate. |
 | `heapless::Vec<T, N>` | Multiple values with a fixed capacity; requires `heapless` in the consuming crate. |
 | `Command` or `Option<Command>` | Subcommand field marked with `#[command(subcommand)]`, where `Command` derives `Subcommand`. |
 
 For `Vec<T>` and `heapless::Vec<T, N>`, `T` can be `bool`, `&'a str`,
-`String`, `heapless::String<N>`, any numeric type listed above, or a `ValueEnum` type. Type
+`String`, `heapless::String<N>`, any numeric type listed above, a `ValueEnum`
+type, or a type with a custom `value_parser`. Type
 classification is based on the written type name, not the resolved type, so
-aliases for built-in types are treated as `ValueEnum` types. The
+without a custom parser aliases for built-in types are treated as `ValueEnum` types. The
 `#[arg(value_enum)]` attribute explicitly selects `ValueEnum` conversion.
 For paths ending in `String`, the derive macro distinguishes `String` from
 `String<N>` by the presence of a single angle-bracketed argument, regardless
@@ -115,8 +117,8 @@ Fixed-capacity strings return `ArgError::CapacityExceeded` if an input or
 string default exceeds their capacity in bytes.
 
 Value fields without `short` or `long` are positional; otherwise they are
-options. A boolean is a flag, with a long name inferred from the field name
-unless a short or long name is specified. Scalar value fields are required
+options. A boolean without a custom parser is a flag, with a long name inferred
+from the field name unless a short or long name is specified. Scalar value fields are required
 unless wrapped in `Option` or given a default.
 Numbers use Rust's `FromStr` conversion; invalid or out-of-range values and
 invalid defaults return `ArgError::InvalidValue`. Negative numbers can be used
@@ -157,6 +159,7 @@ supports:
 | `default_value_t = expression` | Set a typed default for an absent argument. |
 | `default_value_t` | Use the field type's `Default::default()` for an absent argument. |
 | `value_enum` | Explicitly parse the field as a `ValueEnum`. |
+| `value_parser = expression` | Parse each value using a function or closure returning `Result<T, E>`. |
 | `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
 | `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
 
@@ -173,6 +176,29 @@ Typed defaults make positional arguments optional and also work with flags,
 `Option<T>` field, the expression has type `Option<T>`; bare `default_value_t`
 defaults to `None`.
 `default_value` and `default_value_t` cannot be used together.
+
+`value_parser` accepts a callable with signature `fn(&str) -> Result<T, E>`,
+where `T` is the field type (or the element type of `Option<T>` or `Vec<T>`).
+It also parses `default_value` strings; `default_value_t` is used directly.
+Parser errors become `ArgError::InvalidValue`. It cannot be combined with
+`value_enum`. For example:
+
+```rust
+use const_args::Parser;
+
+fn parse_port(value: &str) -> Result<u16, core::num::ParseIntError> {
+    value.parse()
+}
+
+#[derive(Parser)]
+struct Cli {
+    #[arg(long, value_parser = parse_port)]
+    port: u16,
+}
+
+assert_eq!(Cli::try_parse_from(["app", "--port", "8080"])?.port, 8080);
+# Ok::<(), const_args::ArgError>(())
+```
 
 ```rust
 use const_args::Parser;
@@ -281,8 +307,8 @@ let args = Cli::try_parse_from(["app", "--mode", "fast"])?;
 ```
 
 Variant names default to kebab-case; `#[value(name = "...")]` overrides a name.
-Type classification uses field type names, not resolved types: a type alias for
-a string or numeric primitive is treated as a `ValueEnum`.
+Type classification uses field type names, not resolved types: without a custom
+parser, a type alias for a string or numeric primitive is treated as a `ValueEnum`.
 Names must be nonempty and unique. Matching is case-sensitive, and invalid
 values or defaults return `ArgError::InvalidValue`. The generated help lists
 possible values. `ValueEnum::POSSIBLE_VALUES` and `ValueEnum::from_value` are
@@ -301,8 +327,8 @@ process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
 
 This is a subset of clap, not a compatibility implementation. Conversion to
-the field types listed above is supported; arbitrary custom `FromStr`
-conversions are not. Repeated scalar arguments, tuple variants, multiple
+the field types listed above is supported; other types can use `value_parser`.
+Repeated scalar arguments, tuple variants, multiple
 lifetimes and generic parser types are not yet supported. `try_parse_owned_from` is not
 available when the output contains borrowed fields. The macro currently expects
 the dependency to be named `const_args` in the consuming crate. The special

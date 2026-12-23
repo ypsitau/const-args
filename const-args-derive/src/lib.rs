@@ -38,6 +38,7 @@ struct Options {
     long_help: Option<String>,
     value_name: Option<String>,
     value_names: Option<Vec<String>>,
+    value_parser: Option<syn::Expr>,
     default_value: Option<DefaultValue>,
     subcommand: bool,
     name: Option<String>,
@@ -263,6 +264,11 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate value_enum"));
                     }
                     opts.value_enum = true;
+                } else if meta.path.is_ident("value_parser") {
+                    if opts.value_parser.is_some() {
+                        return Err(meta.error("duplicate value_parser"));
+                    }
+                    opts.value_parser = Some(meta.value()?.parse()?);
                 } else if meta.path.is_ident("num_args") {
                     if opts.num_args.is_some() {
                         return Err(meta.error("duplicate num_args"));
@@ -484,9 +490,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             Some((inner, collection)) => (inner, Some(collection)),
             None => (value_type, None),
         };
-        let flag = is_type(inner, "bool") && !optional && collection.is_none() && !options.value_enum;
+        let flag = is_type(inner, "bool") && !optional && collection.is_none()
+            && !options.value_enum && options.value_parser.is_none();
         let value_enum = options.value_enum
-            || (matches!(inner, Type::Path(_))
+            || (options.value_parser.is_none() && matches!(inner, Type::Path(_))
                 && !is_type(inner, "bool")
                 && !is_type(inner, "String")
                 && !is_numeric(inner));
@@ -504,6 +511,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.long_help.is_some()
                 || options.value_name.is_some()
                 || options.value_names.is_some()
+                || options.value_parser.is_some()
                 || options.value_enum
                 || options.num_args.is_some()
                 || options.value_delimiter.is_some()
@@ -521,7 +529,10 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     "subcommand field must be last",
                 ));
             }
-            if !flag && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum
+            if options.value_enum && options.value_parser.is_some() {
+                return Err(syn::Error::new_spanned(field, "value_enum and value_parser cannot be used together"));
+            }
+            if !flag && options.value_parser.is_none() && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum
                 && !(collection.is_some() && is_type(inner, "bool")) {
                 return Err(syn::Error::new_spanned(
                     field,
@@ -761,7 +772,9 @@ fn body(
             } else {
                 quote!(::const_args::Arg::Positional(#name, value))
             };
-            let value = if *value_enum {
+            let value = if let Some(parser) = &opts.value_parser {
+                quote!((#parser)(value).map_err(|_| ::const_args::ArgError::InvalidValue))
+            } else if *value_enum {
                 quote!(<#inner as ::const_args::ValueEnum>::from_value(value))
             } else if is_fixed_string(inner) {
                 quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(value)
@@ -808,7 +821,9 @@ fn body(
             } else {
                 quote!(::const_args::Arg::Positional(#name, value))
             };
-            let parse_value = if *value_enum {
+            let parse_value = if let Some(parser) = &opts.value_parser {
+                Some(quote!((#parser)(value).map_err(|_| ::const_args::ArgError::InvalidValue)))
+            } else if *value_enum {
                 Some(quote!(<#inner as ::const_args::ValueEnum>::from_value(value)
                     .map_err(|_| ::const_args::ArgError::InvalidValue)))
             } else if is_fixed_string(inner) {
@@ -836,7 +851,9 @@ fn body(
                 #local = #convert;
             }));
             let default = match &opts.default_value {
-                Some(DefaultValue::String(value)) => Some(if *value_enum {
+                Some(DefaultValue::String(value)) => Some(if let Some(parser) = &opts.value_parser {
+                    quote!((#parser)(#value).map_err(|_| ::const_args::ArgError::InvalidValue)?)
+                } else if *value_enum {
                     quote!(<#inner as ::const_args::ValueEnum>::from_value(#value)?)
                 } else if is_fixed_string(inner) {
                     quote!(<#inner as ::core::convert::TryFrom<&str>>::try_from(#value)
@@ -1070,6 +1087,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.long_help.is_some()
             || opts.value_name.is_some()
             || opts.value_names.is_some()
+            || opts.value_parser.is_some()
             || opts.default_value.is_some()
             || opts.subcommand
             || opts.value_enum
@@ -1308,6 +1326,22 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn value_parser_rejects_conflicting_or_unsupported_attributes() {
+        for source in [
+            "struct Args { #[arg(value_parser = parse, value_parser = parse)] value: u8 }",
+            "struct Args { #[arg(value_enum, value_parser = parse)] value: Mode }",
+            "struct Args { #[arg(value_parser = parse)] #[command(subcommand)] command: Command }",
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+        let input: DeriveInput = syn::parse_str(
+            "enum Commands { #[arg(value_parser = parse)] Run }",
+        ).unwrap();
+        assert!(expand_subcommand(&input).is_err());
     }
 
     #[test]
