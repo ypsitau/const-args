@@ -310,13 +310,13 @@ struct Args {
 "#)]
     pub const fn num_args(mut self, min: usize, max: usize) -> Self {
         assert!(min <= max, "num_args minimum exceeds maximum");
-        //if matches!(self.arg_type, ArgType::Positional) {
-        //    self.arg_occurrence = if self.is_optional() {
-        //        ArgOccurrence::ZeroOrMore
-        //    } else {
-        //        ArgOccurrence::OneOrMore
-        //    };
-        //}
+        if self.is_positional() && !self.is_action_sub_command() {
+            self.arg_occurrence = if self.is_optional() {
+                ArgOccurrence::ZeroOrMore
+            } else {
+                ArgOccurrence::OneOrMore
+            };
+        }
         self.multiple_values = true;
         self.min_values = min;
         self.max_values = max;
