@@ -34,6 +34,8 @@ pub fn derive_value_enum(input: TokenStream) -> TokenStream {
 struct Options {
     short: Option<char>,
     long: Option<String>,
+    action: Option<ArgAction>,
+    action_path: Option<syn::Path>,
     help: Option<String>,
     long_help: Option<String>,
     value_name: Option<String>,
@@ -45,6 +47,14 @@ struct Options {
     value_enum: bool,
     num_args: Option<syn::Expr>,
     value_delimiter: Option<char>,
+}
+
+#[derive(Clone, Copy)]
+enum ArgAction {
+    Set,
+    SetTrue,
+    SetFalse,
+    Count,
 }
 
 enum DefaultValue {
@@ -210,6 +220,22 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                     } else {
                         kebab(name)
                     });
+                } else if meta.path.is_ident("action") {
+                    if opts.action.is_some() {
+                        return Err(meta.error("duplicate action"));
+                    }
+                    let path = meta.value()?.parse::<syn::Path>()?;
+                    let Some(ident) = path.get_ident().or_else(|| path.segments.last().map(|segment| &segment.ident)) else {
+                        return Err(meta.error("action must be an ArgAction variant"));
+                    };
+                    opts.action = Some(match ident.to_string().as_str() {
+                        "Set" => ArgAction::Set,
+                        "SetTrue" => ArgAction::SetTrue,
+                        "SetFalse" => ArgAction::SetFalse,
+                        "Count" => ArgAction::Count,
+                        _ => return Err(syn::Error::new_spanned(path, "unsupported ArgAction variant")),
+                    });
+                    opts.action_path = Some(path);
                 } else if meta.path.is_ident("help") {
                     if opts.help.is_some() {
                         return Err(meta.error("duplicate help"));
@@ -342,6 +368,13 @@ fn is_numeric(ty: &Type) -> bool {
     [
         "u8", "u16", "u32", "u64", "u128", "usize",
         "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+    ].iter().any(|name| is_type(ty, name))
+}
+
+fn is_integer(ty: &Type) -> bool {
+    [
+        "u8", "u16", "u32", "u64", "u128", "usize",
+        "i8", "i16", "i32", "i64", "i128", "isize",
     ].iter().any(|name| is_type(ty, name))
 }
 
@@ -490,8 +523,30 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             Some((inner, collection)) => (inner, Some(collection)),
             None => (value_type, None),
         };
-        let flag = is_type(inner, "bool") && !optional && collection.is_none()
+        let boolean_flag = is_type(inner, "bool") && !optional && collection.is_none()
             && !options.value_enum && options.value_parser.is_none();
+        let flag = match options.action {
+            Some(ArgAction::SetTrue | ArgAction::SetFalse) => {
+                if !boolean_flag {
+                    return Err(syn::Error::new_spanned(
+                        field,
+                        "SetTrue and SetFalse actions require a non-optional bool field",
+                    ));
+                }
+                true
+            }
+            Some(ArgAction::Count) => {
+                if optional || collection.is_some() || !is_integer(inner) {
+                    return Err(syn::Error::new_spanned(
+                        field,
+                        "Count action requires a non-optional integer field",
+                    ));
+                }
+                true
+            }
+            Some(ArgAction::Set) => false,
+            None => boolean_flag,
+        };
         let value_enum = options.value_enum
             || (options.value_parser.is_none() && matches!(inner, Type::Path(_))
                 && !is_type(inner, "bool")
@@ -507,6 +562,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
             if options.short.is_some()
                 || options.long.is_some()
                 || options.default_value.is_some()
+                || options.action.is_some()
                 || options.help.is_some()
                 || options.long_help.is_some()
                 || options.value_name.is_some()
@@ -533,6 +589,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 return Err(syn::Error::new_spanned(field, "value_enum and value_parser cannot be used together"));
             }
             if !flag && options.value_parser.is_none() && !is_str_ref(inner) && !is_type(inner, "String") && !is_numeric(inner) && !value_enum
+                && !(is_type(inner, "bool") && matches!(options.action, Some(ArgAction::Set)))
                 && !(collection.is_some() && is_type(inner, "bool")) {
                 return Err(syn::Error::new_spanned(
                     field,
@@ -713,6 +770,9 @@ fn body(
                 spec = quote!(#spec.short(#short));
             }
         }
+        if let Some(action) = opts.action_path.as_ref() {
+            spec = quote!(#spec.arg_action(#action));
+        }
         if !is_option && (*optional || opts.default_value.is_some()) {
             spec = quote!(#spec.optional());
         }
@@ -809,21 +869,37 @@ fn body(
                 }
             }));
             assignments.push(quote!(#ident: #local));
-        } else if *flag {
+        } else if *flag && !matches!(opts.action, Some(ArgAction::Count)) {
             declarations.push(quote!(let mut #local: ::core::option::Option<bool> = None;));
+            let flag_value = if matches!(opts.action, Some(ArgAction::SetFalse)) {
+                quote!(false)
+            } else {
+                quote!(true)
+            };
             arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
                 if #local.is_some() { __const_args_error = Some(::const_args::ArgError::DuplicateArgument(#name)); }
-                #local = Some(true);
+                #local = Some(#flag_value);
             }));
             let default = match &opts.default_value {
                 Some(DefaultValue::Typed(Some(expr))) => quote!(#expr),
                 Some(DefaultValue::Typed(None)) => quote!(<bool as ::core::default::Default>::default()),
+                _ if matches!(opts.action, Some(ArgAction::SetFalse)) => quote!(true),
                 _ => quote!(false),
             };
             assignments.push(quote!(#ident: match #local {
                 Some(value) => value,
                 None => { let value: bool = #default; value },
             }));
+        } else if matches!(opts.action, Some(ArgAction::Count)) {
+            let default = match &opts.default_value {
+                Some(DefaultValue::Typed(Some(expr))) => quote!(#expr),
+                _ => quote!(<#inner as ::core::default::Default>::default()),
+            };
+            declarations.push(quote!(let mut #local: #inner = #default;));
+            arms.push(quote!(::const_args::Arg::OptFlag(#name) => {
+                #local = #local.saturating_add(1);
+            }));
+            assignments.push(quote!(#ident: #local));
         } else {
             declarations.push(quote!(let mut #local: ::core::option::Option<#inner> = None;));
             let pattern = if is_option {
@@ -841,6 +917,9 @@ fn body(
             } else if is_numeric(inner) {
                 Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)
                     .map_err(|_| ::const_args::ArgError::InvalidValue(#name, "invalid number"))))
+            } else if is_type(inner, "bool") {
+                Some(quote!(<#inner as ::core::str::FromStr>::from_str(value)
+                    .map_err(|_| ::const_args::ArgError::InvalidValue(#name, "invalid boolean"))))
             } else {
                 None
             };
@@ -1098,6 +1177,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.value_name.is_some()
             || opts.value_names.is_some()
             || opts.value_parser.is_some()
+            || opts.action.is_some()
             || opts.default_value.is_some()
             || opts.subcommand
             || opts.value_enum
@@ -1329,6 +1409,8 @@ mod tests {
             "struct Args { value: Option<bool> }",
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
+            "struct Args { #[arg(action = ArgAction::SetFalse)] value: String }",
+            "struct Args { #[arg(action = ArgAction::Help)] help: bool }",
             "struct Args { #[arg(short = '-')] value: bool }",
             "struct Args { #[arg(short = ' ')] value: bool }",
             "struct Args { #[arg(short = 'a')] one: bool, #[arg(short = 'a')] two: bool }",

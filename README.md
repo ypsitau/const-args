@@ -176,6 +176,10 @@ supports:
 | `short = 'x'` | Set the short option explicitly. |
 | `long` | Use the kebab-case field name as the long option. |
 | `long = "name"` | Set the long option explicitly. |
+| `action = ArgAction::Set` | Parse the option as a value-taking argument. |
+| `action = ArgAction::SetTrue` | Set a `bool` field to `true` when present; defaults to `false`. |
+| `action = ArgAction::SetFalse` | Set a `bool` field to `false` when present; defaults to `true`. |
+| `action = ArgAction::Count` | Count occurrences in an integer field. |
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option or positional argument. |

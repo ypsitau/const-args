@@ -21,6 +21,7 @@ mod derive {
     mod owned;
     mod owned_nested_subcommands;
     mod parse_each;
+    mod set_false;
     mod unicode_short_option;
     mod typed_defaults;
     mod value_enum_arguments;
