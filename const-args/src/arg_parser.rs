@@ -283,7 +283,7 @@ impl<'p> ParseState<'p> {
             }
         } else if let Some(arg_spec) = self.next_positional() {
             let value = crate::unquote(arg);
-            if arg_spec.is_sub_command() {
+            if arg_spec.is_action_sub_command() {
                 handler(Arg::SubCommand(value));
                 return Ok(true);
             }

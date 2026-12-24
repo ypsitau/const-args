@@ -1,16 +1,6 @@
 use core::future::Future;
 
 //-----------------------------------------------------------------------------
-// ArgType
-//-----------------------------------------------------------------------------
-#[derive(PartialEq, Eq, Debug)]
-pub enum ArgType {
-    OptFlag,
-    OptValue,
-    Positional,
-}
-
-//-----------------------------------------------------------------------------
 // ArgOccurrence
 //-----------------------------------------------------------------------------
 #[derive(Debug)]
@@ -26,8 +16,9 @@ pub enum ArgOccurrence {
 //-----------------------------------------------------------------------------
 #[derive(PartialEq, Eq, Debug)]
 pub enum ArgAction {
-    Default,
     SubCommand,
+    Set,
+    SetTrue,
     SetFalse,
     Count,
     Help,
@@ -40,7 +31,6 @@ pub enum ArgAction {
 #[derive(Debug)]
 pub struct ArgSpec {
     pub name: &'static str,
-    pub arg_type: ArgType,
     pub arg_occurrence: ArgOccurrence,
     pub arg_action: ArgAction,
     pub long: &'static str,
@@ -62,9 +52,8 @@ impl ArgSpec {
     pub const fn opt_flag(name: &'static str) -> Self {
         Self {
             name,
-            arg_type: ArgType::OptFlag,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
-            arg_action: ArgAction::Default,
+            arg_action: ArgAction::SetTrue,
             long: name,
             short: None,
             help: "",
@@ -84,9 +73,8 @@ impl ArgSpec {
     pub const fn opt_value(name: &'static str) -> Self {
         Self {
             name,
-            arg_type: ArgType::OptValue,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
-            arg_action: ArgAction::Default,
+            arg_action: ArgAction::Set,
             long: name,
             short: None,
             help: "",
@@ -106,9 +94,8 @@ impl ArgSpec {
     pub const fn positional(name: &'static str) -> Self {
         Self {
             name,
-            arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
-            arg_action: ArgAction::Default,
+            arg_action: ArgAction::Set,
             long: "",
             short: None,
             help: "",
@@ -128,7 +115,6 @@ impl ArgSpec {
     pub const fn sub_command() -> Self {
         Self {
             name: "",
-            arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
             arg_action: ArgAction::SubCommand,
             long: "",
@@ -215,7 +201,7 @@ impl ArgSpec {
     pub const fn value_names(mut self, value_names: &'static [&'static str]) -> Self {
         assert!(!value_names.is_empty(), "value_names must not be empty");
         assert!(self.value_names.is_empty(), "value_names already set");
-        assert!(!self.is_opt_flag() && !self.is_sub_command(), "value_names requires a value argument");
+        assert!(!self.is_opt_flag() && !self.is_action_sub_command(), "value_names requires a value argument");
         let mut i = 0;
         while i < value_names.len() {
             assert!(!value_names[i].is_empty(), "value names must not be empty");
@@ -324,13 +310,13 @@ struct Args {
 "#)]
     pub const fn num_args(mut self, min: usize, max: usize) -> Self {
         assert!(min <= max, "num_args minimum exceeds maximum");
-        if matches!(self.arg_type, ArgType::Positional) {
-            self.arg_occurrence = if self.is_optional() {
-                ArgOccurrence::ZeroOrMore
-            } else {
-                ArgOccurrence::OneOrMore
-            };
-        }
+        //if matches!(self.arg_type, ArgType::Positional) {
+        //    self.arg_occurrence = if self.is_optional() {
+        //        ArgOccurrence::ZeroOrMore
+        //    } else {
+        //        ArgOccurrence::OneOrMore
+        //    };
+        //}
         self.multiple_values = true;
         self.min_values = min;
         self.max_values = max;
@@ -343,20 +329,28 @@ struct Args {
         self
     }
 
-    pub const fn is_opt_flag(&self) -> bool { matches!(self.arg_type, ArgType::OptFlag) }
+    pub const fn is_opt_flag(&self) -> bool { self.is_option() && matches!(self.arg_action, ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Count) }
 
-    pub const fn is_opt_value(&self) -> bool { matches!(self.arg_type, ArgType::OptValue) }
+    pub const fn is_opt_value(&self) -> bool { self.is_option() && matches!(self.arg_action, ArgAction::Set) }
 
-    pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
+    pub const fn is_positional(&self) -> bool { !self.is_option() }
 
-    pub const fn is_sub_command(&self) -> bool { matches!(self.arg_action, ArgAction::SubCommand) }
+    pub const fn is_action_sub_command(&self) -> bool { matches!(self.arg_action, ArgAction::SubCommand) }
+
+    pub const fn is_action_set_false(&self) -> bool { matches!(self.arg_action, ArgAction::SetFalse) }
+
+    pub const fn is_action_count(&self) -> bool { matches!(self.arg_action, ArgAction::Count) }
+
+    pub const fn is_action_help(&self) -> bool { matches!(self.arg_action, ArgAction::Help) }
+
+    pub const fn is_action_version(&self) -> bool { matches!(self.arg_action, ArgAction::Version) }
+
+    pub const fn is_option(&self) -> bool {
+        !self.long.is_empty() || !self.short.is_none()
+    }
 
     pub const fn is_required(&self) -> bool {
         matches!(self.arg_occurrence, ArgOccurrence::One | ArgOccurrence::OneOrMore)
-    }
-
-    pub const fn is_option(&self) -> bool {
-        matches!(self.arg_type, ArgType::OptFlag | ArgType::OptValue)
     }
 
     pub const fn is_optional(&self) -> bool {
