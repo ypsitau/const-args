@@ -89,3 +89,43 @@ fn help_and_version_are_flag_specs() {
     assert!(ArgSpec::opt_flag("help").arg_action(ArgAction::Help).is_opt_flag());
     assert!(ArgSpec::opt_flag("version").arg_action(ArgAction::Version).is_opt_flag());
 }
+
+mod shorthand {
+    use const_args::{Parser, Subcommand};
+
+    #[derive(Parser)]
+    struct Cli {
+        #[arg(short = 'h', action-help)]
+        help: bool,
+        #[arg(long, action-version)]
+        version: bool,
+        #[command(subcommand)]
+        command: Option<Command>,
+    }
+
+    #[derive(Subcommand)]
+    enum Command {
+        Run {
+            #[arg(long, action-help)]
+            help: bool,
+            #[arg(long, action-version)]
+            version: bool,
+        },
+    }
+
+    #[test]
+    fn shorthand_actions_work_without_importing_arg_action() {
+        let empty = Cli::try_parse_from(["app"]).unwrap();
+        assert!(!empty.is_action_help());
+        assert!(!empty.is_action_version());
+
+        let cli = Cli::try_parse_from(["app", "-h", "--version"]).unwrap();
+        assert!(cli.is_action_help());
+        assert!(cli.is_action_version());
+
+        let cli = Cli::try_parse_owned_from(["app", "run", "--help", "--version"]).unwrap();
+        let command = cli.command.unwrap();
+        assert!(command.is_action_help());
+        assert!(command.is_action_version());
+    }
+}

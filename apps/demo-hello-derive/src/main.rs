@@ -10,8 +10,10 @@ struct Args<'a> {
     ///
     /// second line of help text
     /// third line of help text
-    #[arg(short = 'h', long)]
+    #[arg(short = 'h', long, action-help)]
     help: bool,
+    #[arg(short = 'v', long, action-version)]
+    version: bool,
     /// Flag 1
     #[arg(short = 'f', long)]
     flag1: bool,
@@ -19,7 +21,7 @@ struct Args<'a> {
     #[arg(short = 'g', long)]
     flag2: bool,
     /// Value 1
-    #[arg(short = 'v', long)]
+    #[arg(short = 'V', long)]
     value1: Option<&'a str>,
     /// Value 2
     #[arg(short = 'w', long)]
@@ -37,10 +39,14 @@ fn main() {
     let parsed = Args::try_parse_from(args.iter().map(String::as_str))
         .unwrap_or_else(|err| panic!("Error parsing arguments: {}", err));
 
-    if parsed.help {
+    if parsed.is_action_help() {
         Args::command().print_help_std(&mut std::io::stderr()).unwrap();
         return;
     }
+    //if parsed.is_action_version() {
+    //    Args::command().print_version_std(&mut std::io::stderr()).unwrap();
+    //    return;
+    //}
 
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);

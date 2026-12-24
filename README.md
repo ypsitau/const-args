@@ -182,6 +182,8 @@ supports:
 | `action = ArgAction::Count` | Count occurrences in an integer field. |
 | `action = ArgAction::Help` | Mark a `bool` flag as a help request. |
 | `action = ArgAction::Version` | Mark a `bool` flag as a version request. |
+| `action-help` | Shorthand for `action = ArgAction::Help`. |
+| `action-version` | Shorthand for `action = ArgAction::Version`. |
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option or positional argument. |

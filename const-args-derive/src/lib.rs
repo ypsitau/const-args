@@ -226,6 +226,18 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                     if opts.action.is_some() {
                         return Err(meta.error("duplicate action"));
                     }
+                    if meta.input.peek(syn::Token![-]) {
+                        meta.input.parse::<syn::Token![-]>()?;
+                        let name: Ident = meta.input.parse()?;
+                        let (action, path) = match name.to_string().as_str() {
+                            "help" => (ArgAction::Help, syn::parse_quote!(::const_args::ArgAction::Help)),
+                            "version" => (ArgAction::Version, syn::parse_quote!(::const_args::ArgAction::Version)),
+                            _ => return Err(syn::Error::new_spanned(name, "unsupported action shorthand")),
+                        };
+                        opts.action = Some(action);
+                        opts.action_path = Some(path);
+                        return Ok(());
+                    }
                     let path = meta.value()?.parse::<syn::Path>()?;
                     let Some(ident) = path.get_ident().or_else(|| path.segments.last().map(|segment| &segment.ident)) else {
                         return Err(meta.error("action must be an ArgAction variant"));
@@ -1460,6 +1472,14 @@ mod tests {
             "struct Args { #[arg(action = ArgAction::SetFalse)] value: String }",
             "struct Args { #[arg(action = ArgAction::Help)] help: u8 }",
             "struct Args { #[arg(action = ArgAction::Version)] version: Option<bool> }",
+            "struct Args { #[arg(action-help)] help: u8 }",
+            "struct Args { #[arg(action-version)] version: Option<bool> }",
+            "struct Args { #[arg(action-help, action-version)] value: bool }",
+            "struct Args { #[arg(action = ArgAction::Help, action-help)] value: bool }",
+            "struct Args { #[arg(action-help, action = ArgAction::Help)] value: bool }",
+            "struct Args { #[arg(action-help)] #[arg(action-help)] value: bool }",
+            "struct Args { #[arg(action-help = true)] value: bool }",
+            "struct Args { #[arg(action-other)] value: bool }",
             "struct Args { #[arg(short = '-')] value: bool }",
             "struct Args { #[arg(short = ' ')] value: bool }",
             "struct Args { #[arg(short = 'a')] one: bool, #[arg(short = 'a')] two: bool }",
@@ -1467,6 +1487,21 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn action_shorthands_set_the_corresponding_spec_actions() {
+        let input: DeriveInput = syn::parse_quote! {
+            struct Args {
+                #[arg(action-help)]
+                help: bool,
+                #[arg(action-version)]
+                version: bool,
+            }
+        };
+        let expanded = expand_parser(&input).unwrap().to_string();
+        assert!(expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Help)).to_string()));
+        assert!(expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Version)).to_string()));
     }
 
     #[test]
