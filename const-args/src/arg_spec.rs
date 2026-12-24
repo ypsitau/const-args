@@ -22,6 +22,18 @@ pub enum ArgOccurrence {
 }
 
 //-----------------------------------------------------------------------------
+// ArgAction
+//-----------------------------------------------------------------------------
+#[derive(PartialEq, Eq, Debug)]
+pub enum ArgAction {
+    Default,
+    SetFalse,
+    Count,
+    Help,
+    Version,
+}
+
+//-----------------------------------------------------------------------------
 // ArgSpec
 //-----------------------------------------------------------------------------
 #[derive(Debug)]
@@ -29,6 +41,7 @@ pub struct ArgSpec {
     pub name: &'static str,
     pub arg_type: ArgType,
     pub arg_occurrence: ArgOccurrence,
+    pub arg_action: ArgAction,
     pub long: &'static str,
     pub short: Option<char>,
     pub help: &'static str,
@@ -51,6 +64,7 @@ impl ArgSpec {
             name,
             arg_type: ArgType::OptFlag,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
+            arg_action: ArgAction::Default,
             long: name,
             short: None,
             help: "",
@@ -73,6 +87,7 @@ impl ArgSpec {
             name,
             arg_type: ArgType::OptValue,
             arg_occurrence: ArgOccurrence::ZeroOrOne,
+            arg_action: ArgAction::Default,
             long: name,
             short: None,
             help: "",
@@ -95,6 +110,7 @@ impl ArgSpec {
             name,
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
+            arg_action: ArgAction::Default,
             long: "",
             short: None,
             help: "",
@@ -117,6 +133,7 @@ impl ArgSpec {
             name: "",
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
+            arg_action: ArgAction::Default,
             long: "",
             short: None,
             help: "",
@@ -156,6 +173,11 @@ impl ArgSpec {
 
     pub const fn one_or_more(mut self) -> Self {
         self.arg_occurrence = ArgOccurrence::OneOrMore;
+        self
+    }
+
+    pub const fn arg_action(mut self, arg_action: ArgAction) -> Self {
+        self.arg_action = arg_action;
         self
     }
 
