@@ -27,6 +27,7 @@ pub enum ArgOccurrence {
 #[derive(PartialEq, Eq, Debug)]
 pub enum ArgAction {
     Default,
+    SubCommand,
     SetFalse,
     Count,
     Help,
@@ -49,7 +50,6 @@ pub struct ArgSpec {
     pub value_name: &'static str,
     pub value_names: &'static [&'static str],
     pub break_parsing: bool,
-    pub as_sub_command: bool,
     pub allow_negative_values: bool,
     pub possible_values: &'static [&'static str],
     pub multiple_values: bool,
@@ -72,7 +72,6 @@ impl ArgSpec {
             value_name: "",
             value_names: &[],
             break_parsing: false,
-            as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
             multiple_values: false,
@@ -95,7 +94,6 @@ impl ArgSpec {
             value_name: "",
             value_names: &[],
             break_parsing: false,
-            as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
             multiple_values: false,
@@ -118,7 +116,6 @@ impl ArgSpec {
             value_name: "",
             value_names: &[],
             break_parsing: false,
-            as_sub_command: false,
             allow_negative_values: false,
             possible_values: &[],
             multiple_values: false,
@@ -133,7 +130,7 @@ impl ArgSpec {
             name: "",
             arg_type: ArgType::Positional,
             arg_occurrence: ArgOccurrence::One,
-            arg_action: ArgAction::Default,
+            arg_action: ArgAction::SubCommand,
             long: "",
             short: None,
             help: "",
@@ -141,7 +138,6 @@ impl ArgSpec {
             value_name: "",
             value_names: &[],
             break_parsing: false,
-            as_sub_command: true,
             allow_negative_values: false,
             possible_values: &[],
             multiple_values: false,
@@ -353,7 +349,7 @@ struct Args {
 
     pub const fn is_positional(&self) -> bool { matches!(self.arg_type, ArgType::Positional) }
 
-    pub const fn is_sub_command(&self) -> bool { self.as_sub_command }
+    pub const fn is_sub_command(&self) -> bool { matches!(self.arg_action, ArgAction::SubCommand) }
 
     pub const fn is_required(&self) -> bool {
         matches!(self.arg_occurrence, ArgOccurrence::One | ArgOccurrence::OneOrMore)
