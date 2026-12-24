@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod derive {
+    mod action_help_version;
     mod borrowed_numeric;
     mod borrowed_value_enum;
     mod cli;

@@ -180,6 +180,8 @@ supports:
 | `action = ArgAction::SetTrue` | Set a `bool` field to `true` when present; defaults to `false`. |
 | `action = ArgAction::SetFalse` | Set a `bool` field to `false` when present; defaults to `true`. |
 | `action = ArgAction::Count` | Count occurrences in an integer field. |
+| `action = ArgAction::Help` | Mark a `bool` flag as a help request. |
+| `action = ArgAction::Version` | Mark a `bool` flag as a version request. |
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option or positional argument. |
@@ -199,6 +201,12 @@ or takes the next argument if no remainder is present (`-abo value`).
 When an option uses `break_parsing`, any remaining characters in that same
 group are discarded along with the consumed argument.
 The default help printer displays `help`, not field `long_help`.
+
+The `Parser` and `Subcommand` derives generate `is_action_help()` and
+`is_action_version()` methods. Each returns the OR of the corresponding
+action fields on the current struct or enum variant, or `false` if none
+exist. Subcommand fields are queried on the subcommand itself. These actions
+set flags like `SetTrue`; they do not automatically print or stop parsing.
 
 Typed defaults make positional arguments optional and also work with flags,
 `ValueEnum` fields, and argument fields in subcommand variants. For an

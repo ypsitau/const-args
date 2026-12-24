@@ -49,12 +49,14 @@ struct Options {
     value_delimiter: Option<char>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ArgAction {
     Set,
     SetTrue,
     SetFalse,
     Count,
+    Help,
+    Version,
 }
 
 enum DefaultValue {
@@ -233,6 +235,8 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         "SetTrue" => ArgAction::SetTrue,
                         "SetFalse" => ArgAction::SetFalse,
                         "Count" => ArgAction::Count,
+                        "Help" => ArgAction::Help,
+                        "Version" => ArgAction::Version,
                         _ => return Err(syn::Error::new_spanned(path, "unsupported ArgAction variant")),
                     });
                     opts.action_path = Some(path);
@@ -526,11 +530,11 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
         let boolean_flag = is_type(inner, "bool") && !optional && collection.is_none()
             && !options.value_enum && options.value_parser.is_none();
         let flag = match options.action {
-            Some(ArgAction::SetTrue | ArgAction::SetFalse) => {
+            Some(ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Help | ArgAction::Version) => {
                 if !boolean_flag {
                     return Err(syn::Error::new_spanned(
                         field,
-                        "SetTrue and SetFalse actions require a non-optional bool field",
+                        "SetTrue, SetFalse, Help and Version actions require a non-optional bool field",
                     ));
                 }
                 true
@@ -1043,6 +1047,15 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     let (lt, has_lifetime) = lifetime(input)?;
     validate_lifetimes(&data.fields, &lt, has_lifetime)?;
     let method_lt = if has_lifetime { quote!() } else { quote!(#lt,) };
+    let fields = fields_info(&data.fields)?;
+    let help_fields: Vec<_> = fields.iter()
+        .filter(|field| field.options.action == Some(ArgAction::Help))
+        .map(|field| field.ident)
+        .collect();
+    let version_fields: Vec<_> = fields.iter()
+        .filter(|field| field.options.action == Some(ArgAction::Version))
+        .map(|field| field.ident)
+        .collect();
     let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, false, &command_options)?;
     let owned_method = if !has_lifetime
         && fields_info(&data.fields)?
@@ -1068,6 +1081,14 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
+            pub fn is_action_help(&self) -> bool {
+                false #(|| self.#help_fields)*
+            }
+
+            pub fn is_action_version(&self) -> bool {
+                false #(|| self.#version_fields)*
+            }
+
             pub fn command() -> ::const_args::ArgParser {
                 const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
                 const PARSER_SPEC: ::const_args::ArgParserSpec = #parser_spec;
@@ -1166,6 +1187,8 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut borrowed = Vec::new();
     let mut owned = Vec::new();
     let mut commands = Vec::new();
+    let mut help_arms = Vec::new();
+    let mut version_arms = Vec::new();
     let mut can_own = !has_lifetime;
     for (index, variant) in data.variants.iter().enumerate() {
         validate_lifetimes(&variant.fields, &lt, has_lifetime)?;
@@ -1215,6 +1238,21 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         }));
         borrowed.push(quote!(#index => { #parse }));
         let fields = fields_info(&variant.fields)?;
+        for (action, arms) in [
+            (ArgAction::Help, &mut help_arms),
+            (ArgAction::Version, &mut version_arms),
+        ] {
+            let names: Vec<_> = fields.iter()
+                .filter(|field| field.options.action == Some(action))
+                .map(|field| field.ident)
+                .collect();
+            let pattern = match &variant.fields {
+                Fields::Unit => quote!(Self::#variant_ident),
+                Fields::Named(_) => quote!(Self::#variant_ident { #(#names,)* .. }),
+                Fields::Unnamed(_) => unreachable!(),
+            };
+            arms.push(quote!(#pattern => false #(|| *#names)*));
+        }
         if fields
             .iter()
             .any(|f| !f.options.subcommand && is_str_ref(f.inner))
@@ -1249,9 +1287,19 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         quote!()
     };
     let ident = &input.ident;
+    let help_body = if help_arms.is_empty() { quote!(false) } else { quote!(match self { #(#help_arms,)* }) };
+    let version_body = if version_arms.is_empty() { quote!(false) } else { quote!(match self { #(#version_arms,)* }) };
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
+            pub fn is_action_help(&self) -> bool {
+                #help_body
+            }
+
+            pub fn is_action_version(&self) -> bool {
+                #version_body
+            }
+
             pub fn command_for(name: &str) -> Result<::const_args::ArgParser, ::const_args::ArgError> {
                 match name {
                     #(#commands,)*
@@ -1410,7 +1458,8 @@ mod tests {
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
             "struct Args { #[arg(action = ArgAction::SetFalse)] value: String }",
-            "struct Args { #[arg(action = ArgAction::Help)] help: bool }",
+            "struct Args { #[arg(action = ArgAction::Help)] help: u8 }",
+            "struct Args { #[arg(action = ArgAction::Version)] version: Option<bool> }",
             "struct Args { #[arg(short = '-')] value: bool }",
             "struct Args { #[arg(short = ' ')] value: bool }",
             "struct Args { #[arg(short = 'a')] one: bool, #[arg(short = 'a')] two: bool }",

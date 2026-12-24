@@ -329,7 +329,7 @@ struct Args {
         self
     }
 
-    pub const fn is_opt_flag(&self) -> bool { self.is_option() && matches!(self.arg_action, ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Count) }
+    pub const fn is_opt_flag(&self) -> bool { self.is_option() && matches!(self.arg_action, ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Count | ArgAction::Help | ArgAction::Version) }
 
     pub const fn is_opt_value(&self) -> bool { self.is_option() && matches!(self.arg_action, ArgAction::Set) }
 
