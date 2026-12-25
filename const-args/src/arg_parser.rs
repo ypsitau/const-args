@@ -1,4 +1,4 @@
-use crate::{ ArgParserSpec, ArgSpec, ArgPrinter, };
+use crate::{ArgParserSpec, ArgPrinter, ArgSpec};
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -59,14 +59,15 @@ pub struct ArgConfig {
 
 impl ArgConfig {
     pub const fn new() -> Self {
-        Self { skip_command: false  }
+        Self {
+            skip_command: false,
+        }
     }
 
     pub const fn skip_command(mut self) -> Self {
         self.skip_command = true;
         self
     }
-
 }
 
 impl Default for ArgConfig {
@@ -93,11 +94,17 @@ pub struct ArgParser {
 
 impl ArgParser {
     pub fn new(arg_parser_spec: &'static ArgParserSpec, config: ArgConfig) -> Self {
-        Self { arg_parser_spec, config }
+        Self {
+            arg_parser_spec,
+            config,
+        }
     }
 
-    pub fn parse<'a>(&self, args: impl IntoIterator<Item = &'a str>, mut handler: impl FnMut(Arg<'a>))
-    -> Result<(), ArgError> {
+    pub fn parse<'a>(
+        &self,
+        args: impl IntoIterator<Item = &'a str>,
+        mut handler: impl FnMut(Arg<'a>),
+    ) -> Result<(), ArgError> {
         let mut state = ParseState::new(self);
         let mut args = args.into_iter();
         if !self.config.skip_command {
@@ -106,13 +113,19 @@ impl ArgParser {
             }
         }
         for arg in args {
-            if state.consume(arg, &mut handler)? { break; }
+            if state.consume(arg, &mut handler)? {
+                break;
+            }
         }
         state.finish()
     }
 
     /// Parses owned or borrowed iterator items, borrowing each only during the callback.
-    pub fn parse_each<I, T>(&self, args: I, mut handler: impl for<'a> FnMut(Arg<'a>)) -> Result<(), ArgError>
+    pub fn parse_each<I, T>(
+        &self,
+        args: I,
+        mut handler: impl for<'a> FnMut(Arg<'a>),
+    ) -> Result<(), ArgError>
     where
         I: IntoIterator<Item = T>,
         T: AsRef<str>,
@@ -125,48 +138,73 @@ impl ArgParser {
             }
         }
         for arg in args {
-            if state.consume(arg.as_ref(), &mut handler)? { break; }
+            if state.consume(arg.as_ref(), &mut handler)? {
+                break;
+            }
         }
         state.finish()
     }
 
-    fn next_positional_arg_spec(&self, i_arg_spec: &mut usize, repeat: bool) -> Option<&'static ArgSpec> {
-        let arg_specs = &self.arg_parser_spec.arg_specs; 
+    fn next_positional_arg_spec(
+        &self,
+        i_arg_spec: &mut usize,
+        repeat: bool,
+    ) -> Option<&'static ArgSpec> {
+        let arg_specs = &self.arg_parser_spec.arg_specs;
         if *i_arg_spec == usize::MAX {
             *i_arg_spec = 0;
         } else if *i_arg_spec < arg_specs.len() {
             let arg_spec = &arg_specs[*i_arg_spec];
-            if repeat && arg_spec.is_positional() && arg_spec.is_multiple() { return Some(arg_spec); }
+            if repeat && arg_spec.is_positional() && arg_spec.is_multiple() {
+                return Some(arg_spec);
+            }
             *i_arg_spec += 1;
         };
         while *i_arg_spec < arg_specs.len() {
             let arg_spec = &arg_specs[*i_arg_spec];
-            if arg_spec.is_positional() { return Some(arg_spec); }
+            if arg_spec.is_positional() {
+                return Some(arg_spec);
+            }
             *i_arg_spec += 1;
         }
         None
     }
 
-    pub async fn emit_help_async<Printer: ArgPrinter>(&self, printer: &mut Printer) -> Result<(), Printer::Error> {
+    pub async fn emit_help_async<Printer: ArgPrinter>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error> {
         self.arg_parser_spec.print_help(printer).await
     }
 
-    pub fn emit_help_blocking<Printer: ArgPrinter>(&self, printer: &mut Printer) -> Result<(), Printer::Error> {
+    pub fn emit_help_blocking<Printer: ArgPrinter>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error> {
         embassy_futures::block_on(self.emit_help_async(printer))
     }
 
-    pub async fn print_help_async<Writer: embedded_io_async::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
+    pub async fn print_help_async<Writer: embedded_io_async::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterAsync::new(writer);
         self.emit_help_async(&mut printer).await
     }
 
-    pub fn print_help_blocking<Writer: embedded_io::Write>(&self, writer: &mut Writer) -> Result<(), Writer::Error> {
+    pub fn print_help_blocking<Writer: embedded_io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterBlocking::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
 
     #[cfg(feature = "std")]
-    pub fn print_help_std<Writer: std::io::Write>(&self, writer: &mut Writer) -> Result<(), std::io::Error> {
+    pub fn print_help_std<Writer: std::io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), std::io::Error> {
         let mut printer = crate::ArgPrinterStd::new(writer);
         embassy_futures::block_on(self.emit_help_async(&mut printer))
     }
@@ -186,11 +224,21 @@ struct ParseState<'p> {
 
 impl<'p> ParseState<'p> {
     fn new(parser: &'p ArgParser) -> Self {
-        Self { parser, arg_spec_expected: None, i_arg_spec: usize::MAX, skip_finish: false,
-            multiple_option: None, positional_count: 0 }
+        Self {
+            parser,
+            arg_spec_expected: None,
+            i_arg_spec: usize::MAX,
+            skip_finish: false,
+            multiple_option: None,
+            positional_count: 0,
+        }
     }
 
-    fn consume<'a>(&mut self, arg: &'a str, handler: &mut impl FnMut(Arg<'a>)) -> Result<bool, ArgError> {
+    fn consume<'a>(
+        &mut self,
+        arg: &'a str,
+        handler: &mut impl FnMut(Arg<'a>),
+    ) -> Result<bool, ArgError> {
         let arg_specs = &self.parser.arg_parser_spec.arg_specs;
         if let Some((spec, count)) = self.multiple_option.take() {
             if count < spec.max_values
@@ -215,15 +263,24 @@ impl<'p> ParseState<'p> {
                 Some((name, value)) => (name, Some(value)),
                 None => (long, None),
             };
-            let arg_spec = arg_specs.iter().find(|spec| {
-                !spec.long.is_empty() &&
-                    if spec.long == "_" { spec.name == name } else { spec.long == name }
-            }).ok_or(ArgError::UnknownOption)?;
+            let arg_spec = arg_specs
+                .iter()
+                .find(|spec| {
+                    !spec.long.is_empty()
+                        && if spec.long == "_" {
+                            spec.name == name
+                        } else {
+                            spec.long == name
+                        }
+                })
+                .ok_or(ArgError::UnknownOption)?;
             if arg_spec.is_opt_value() {
                 if arg_spec.multiple_values {
                     let count = if let Some(value) = value {
                         Self::emit_multiple(arg_spec, 0, value, false, handler)?
-                    } else { 0 };
+                    } else {
+                        0
+                    };
                     return Ok(self.continue_multiple_option(arg_spec, count));
                 }
                 if let Some(value) = value {
@@ -241,8 +298,11 @@ impl<'p> ParseState<'p> {
             }
         } else if let Some(arg_spec) = self.negative_positional(arg) {
             if arg_spec.multiple_values {
-                self.positional_count = Self::emit_multiple(arg_spec, self.positional_count, arg, true, handler)?;
-                if self.positional_count < arg_spec.min_values { return Ok(false); }
+                self.positional_count =
+                    Self::emit_multiple(arg_spec, self.positional_count, arg, true, handler)?;
+                if self.positional_count < arg_spec.min_values {
+                    return Ok(false);
+                }
             } else {
                 handler(Arg::Positional(arg_spec.name, crate::unquote(arg)));
             }
@@ -250,9 +310,13 @@ impl<'p> ParseState<'p> {
             return Ok(arg_spec.break_parsing);
         } else if let Some(short) = arg.strip_prefix('-') {
             let mut chars = short.chars();
-            if short.is_empty() { return Err(ArgError::UnknownOption); }
+            if short.is_empty() {
+                return Err(ArgError::UnknownOption);
+            }
             while let Some(short) = chars.next() {
-                let arg_spec = arg_specs.iter().find(|spec| spec.short == Some(short))
+                let arg_spec = arg_specs
+                    .iter()
+                    .find(|spec| spec.short == Some(short))
                     .ok_or(ArgError::UnknownOption)?;
                 if arg_spec.is_opt_value() {
                     let remaining = chars.as_str();
@@ -264,7 +328,9 @@ impl<'p> ParseState<'p> {
                     if arg_spec.multiple_values {
                         let count = if let Some(value) = value {
                             Self::emit_multiple(arg_spec, 0, value, false, handler)?
-                        } else { 0 };
+                        } else {
+                            0
+                        };
                         return Ok(self.continue_multiple_option(arg_spec, count));
                     }
                     if let Some(value) = value {
@@ -288,8 +354,11 @@ impl<'p> ParseState<'p> {
                 return Ok(true);
             }
             if arg_spec.multiple_values {
-                self.positional_count = Self::emit_multiple(arg_spec, self.positional_count, value, true, handler)?;
-                if self.positional_count < arg_spec.min_values { return Ok(false); }
+                self.positional_count =
+                    Self::emit_multiple(arg_spec, self.positional_count, value, true, handler)?;
+                if self.positional_count < arg_spec.min_values {
+                    return Ok(false);
+                }
             } else {
                 handler(Arg::Positional(arg_spec.name, value));
             }
@@ -313,32 +382,57 @@ impl<'p> ParseState<'p> {
 
     fn next_positional(&mut self) -> Option<&'static ArgSpec> {
         let current = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec);
-        let repeat = !current.is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
+        let repeat = !current
+            .is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
         let previous = self.i_arg_spec;
-        let spec = self.parser.next_positional_arg_spec(&mut self.i_arg_spec, repeat)?;
-        if self.i_arg_spec != previous { self.positional_count = 0; }
+        let spec = self
+            .parser
+            .next_positional_arg_spec(&mut self.i_arg_spec, repeat)?;
+        if self.i_arg_spec != previous {
+            self.positional_count = 0;
+        }
         Some(spec)
     }
 
-    fn emit_multiple<'a>(spec: &ArgSpec, count: usize, value: &'a str, positional: bool,
-        handler: &mut impl FnMut(Arg<'a>)) -> Result<usize, ArgError>
-    {
+    fn emit_multiple<'a>(
+        spec: &ArgSpec,
+        count: usize,
+        value: &'a str,
+        positional: bool,
+        handler: &mut impl FnMut(Arg<'a>),
+    ) -> Result<usize, ArgError> {
         let value = crate::unquote(value);
-        let added = spec.value_delimiter.map_or(1, |delimiter| value.split(delimiter).count());
-        if added > spec.max_values - count { return Err(ArgError::InvalidValueCount(spec.name)); }
+        let added = spec
+            .value_delimiter
+            .map_or(1, |delimiter| value.split(delimiter).count());
+        if added > spec.max_values - count {
+            return Err(ArgError::InvalidValueCount(spec.name));
+        }
         if let Some(delimiter) = spec.value_delimiter {
             for value in value.split(delimiter) {
-                handler(if positional { Arg::Positional(spec.name, value) } else { Arg::OptValue(spec.name, value) });
+                handler(if positional {
+                    Arg::Positional(spec.name, value)
+                } else {
+                    Arg::OptValue(spec.name, value)
+                });
             }
         } else {
-            handler(if positional { Arg::Positional(spec.name, value) } else { Arg::OptValue(spec.name, value) });
+            handler(if positional {
+                Arg::Positional(spec.name, value)
+            } else {
+                Arg::OptValue(spec.name, value)
+            });
         }
         Ok(count + added)
     }
 
     fn check_multiple_count(spec: &ArgSpec, count: usize, option: bool) -> Result<(), ArgError> {
         if count < spec.min_values {
-            return Err(if option && count == 0 { ArgError::MissingOptValue(spec.name) } else { ArgError::InvalidValueCount(spec.name) });
+            return Err(if option && count == 0 {
+                ArgError::MissingOptValue(spec.name)
+            } else {
+                ArgError::InvalidValueCount(spec.name)
+            });
         }
         Ok(())
     }
@@ -349,24 +443,35 @@ impl<'p> ParseState<'p> {
         }
         let mut chars = arg[1..].chars();
         if let (Some(short), None) = (chars.next(), chars.next()) {
-            if self.parser.arg_parser_spec.arg_specs.iter().any(|spec| spec.short == Some(short)) {
+            if self
+                .parser
+                .arg_parser_spec
+                .arg_specs
+                .iter()
+                .any(|spec| spec.short == Some(short))
+            {
                 return None;
             }
         }
         let mut next = self.i_arg_spec;
         let current = self.parser.arg_parser_spec.arg_specs.get(next);
-        let repeat = !current.is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
+        let repeat = !current
+            .is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
         let spec = self.parser.next_positional_arg_spec(&mut next, repeat)?;
         if !spec.allow_negative_values {
             return None;
         }
-        if self.i_arg_spec != next { self.positional_count = 0; }
+        if self.i_arg_spec != next {
+            self.positional_count = 0;
+        }
         self.i_arg_spec = next;
         Some(spec)
     }
 
     fn finish(&mut self) -> Result<(), ArgError> {
-        if self.skip_finish { return Ok(()); }
+        if self.skip_finish {
+            return Ok(());
+        }
         if let Some((spec, count)) = self.multiple_option.take() {
             Self::check_multiple_count(spec, count, true)?;
         }
@@ -380,7 +485,10 @@ impl<'p> ParseState<'p> {
                 repeat = false;
             }
         }
-        if let Some(arg_spec) = self.parser.next_positional_arg_spec(&mut self.i_arg_spec, repeat) {
+        if let Some(arg_spec) = self
+            .parser
+            .next_positional_arg_spec(&mut self.i_arg_spec, repeat)
+        {
             if arg_spec.multiple_values {
                 Self::check_multiple_count(arg_spec, 0, false)?;
             } else if arg_spec.is_required() {

@@ -23,10 +23,14 @@ impl<'a> Iterator for Args<'a> {
         let mut state = State::Normal;
         while self.ibyte_cur < line.len() {
             let ch = line[self.ibyte_cur..].chars().next().unwrap();
-            if !ch.is_whitespace() { break; }
+            if !ch.is_whitespace() {
+                break;
+            }
             self.ibyte_cur += ch.len_utf8();
         }
-        if self.ibyte_cur == line.len() { return None; }
+        if self.ibyte_cur == line.len() {
+            return None;
+        }
         let ibyte_start = self.ibyte_cur;
         while self.ibyte_cur < line.len() {
             let ch = line[self.ibyte_cur..].chars().next().unwrap();

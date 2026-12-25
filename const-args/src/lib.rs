@@ -12,6 +12,9 @@ pub use args::*;
 mod arg_parser;
 pub use arg_parser::*;
 
+mod arg_printer;
+pub use arg_printer::*;
+
 mod arg_spec;
 pub use arg_spec::*;
 
