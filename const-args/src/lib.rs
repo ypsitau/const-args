@@ -9,8 +9,8 @@ extern crate alloc;
 mod args;
 pub use args::*;
 
-mod arg_parser;
-pub use arg_parser::*;
+mod command;
+pub use command::*;
 
 mod arg_printer;
 pub use arg_printer::*;

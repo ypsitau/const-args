@@ -1,4 +1,4 @@
-use const_args::{Arg, ArgConfig, ArgParser, ArgSpec, CommandSpec};
+use const_args::{Arg, ArgSpec, Command, CommandSpec, ParseConfig};
 use std::env;
 
 fn main() {
@@ -42,7 +42,7 @@ fn main() {
                 subcmd_name: "",
                 args_sub: None,
             };
-            let arg_parser = {
+            let command = {
                 const ARG_SPECS: &[ArgSpec] = &[
                     ArgSpec::opt_flag("help")
                         .short('h')
@@ -54,10 +54,10 @@ fn main() {
                     ArgSpec::opt_value("value2").short('w').help("Value 2"),
                     ArgSpec::sub_command().optional().help("Subcommand name"),
                 ];
-                const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-                ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+                const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+                Command::new(&COMMAND_SPEC, Default::default())
             };
-            if let Err(err) = arg_parser.parse(&mut iter, |arg| match arg {
+            if let Err(err) = command.parse(&mut iter, |arg| match arg {
                 Arg::Command(name) => args.cmd_name = name,
                 Arg::SubCommand(name) => args.subcmd_name = name,
                 Arg::OptFlag("help") => args.help = true,
@@ -70,12 +70,12 @@ fn main() {
                 panic!("Error parsing arguments: {}", err);
             }
             if args.help {
-                arg_parser.print_help_std(&mut std::io::stderr()).unwrap();
+                command.print_help_std(&mut std::io::stderr()).unwrap();
                 std::process::exit(0);
             }
             match args.subcmd_name {
                 "add" => {
-                    let arg_parser = {
+                    let command = {
                         const ARG_SPECS: &[ArgSpec] = &[
                             ArgSpec::opt_flag("help")
                                 .short('h')
@@ -86,8 +86,8 @@ fn main() {
                             ArgSpec::opt_value("avalue1").short('v').help("Value 1"),
                             ArgSpec::opt_value("avalue2").short('w').help("Value 2"),
                         ];
-                        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-                        ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
+                        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+                        Command::new(&COMMAND_SPEC, ParseConfig::new().skip_command())
                     };
                     struct Work<'a> {
                         help: bool,
@@ -103,7 +103,7 @@ fn main() {
                         avalue1: None,
                         avalue2: None,
                     };
-                    if let Err(err) = arg_parser.parse(&mut iter, |arg| match arg {
+                    if let Err(err) = command.parse(&mut iter, |arg| match arg {
                         Arg::OptFlag("help") => work.help = true,
                         Arg::OptFlag("aflag1") => work.aflag1 = true,
                         Arg::OptFlag("aflag2") => work.aflag2 = true,
@@ -114,7 +114,7 @@ fn main() {
                         panic!("Error parsing subcommand arguments: {}", err);
                     }
                     if work.help {
-                        arg_parser.print_help_std(&mut std::io::stderr()).unwrap();
+                        command.print_help_std(&mut std::io::stderr()).unwrap();
                         std::process::exit(0);
                     }
                     args.args_sub = Some(ArgsSub::Add {
@@ -125,7 +125,7 @@ fn main() {
                     });
                 }
                 "remove" => {
-                    let arg_parser = {
+                    let command = {
                         const ARG_SPECS: &[ArgSpec] = &[
                             ArgSpec::opt_flag("help")
                                 .short('h')
@@ -136,8 +136,8 @@ fn main() {
                             ArgSpec::opt_value("rvalue1").short('v').help("Value 1"),
                             ArgSpec::opt_value("rvalue2").short('w').help("Value 2"),
                         ];
-                        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-                        ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
+                        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+                        Command::new(&COMMAND_SPEC, ParseConfig::new().skip_command())
                     };
                     struct Work<'a> {
                         help: bool,
@@ -153,7 +153,7 @@ fn main() {
                         rvalue1: None,
                         rvalue2: None,
                     };
-                    if let Err(err) = arg_parser.parse(&mut iter, |arg| match arg {
+                    if let Err(err) = command.parse(&mut iter, |arg| match arg {
                         Arg::OptFlag("help") => work.help = true,
                         Arg::OptFlag("rflag1") => work.rflag1 = true,
                         Arg::OptFlag("rflag2") => work.rflag2 = true,
@@ -164,7 +164,7 @@ fn main() {
                         panic!("Error parsing subcommand arguments: {}", err);
                     }
                     if work.help {
-                        arg_parser.print_help_std(&mut std::io::stderr()).unwrap();
+                        command.print_help_std(&mut std::io::stderr()).unwrap();
                         std::process::exit(0);
                     }
                     args.args_sub = Some(ArgsSub::Remove {

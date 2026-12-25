@@ -4,13 +4,13 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-use const_args::{Arg, ArgConfig, ArgError, ArgParser, ArgSpec, Args, CommandSpec};
+use const_args::{Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig};
 
 #[test]
 fn test_parse() {
-    fn eval_parser(arg_parser: &ArgParser, args: &mut Args) -> alloc::string::String {
+    fn eval_parser(command: &Command, args: &mut Args) -> alloc::string::String {
         let mut result = alloc::string::String::new();
-        arg_parser
+        command
             .parse(args, |arg| {
                 if !result.is_empty() {
                     result.push(' ');
@@ -39,160 +39,148 @@ fn test_parse() {
             });
         result
     }
-    fn eval_parser_input(arg_parser: &ArgParser, input: &str) -> alloc::string::String {
-        eval_parser(arg_parser, &mut Args::new(input))
+    fn eval_parser_input(command: &Command, input: &str) -> alloc::string::String {
+        eval_parser(command, &mut Args::new(input))
     }
     //-----------------------------------------------------------------------------------------
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::opt_flag("arg1").help("Argument 1").short('a'),
             ArgSpec::opt_flag("arg2").help("Argument 2").short('b'),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS)
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS)
             .name("cmd")
             .author("Author")
             .version("1.0.0")
             .about("Short description")
             .long_about("long_about");
-        ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+        Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
+    assert_eq!(eval_parser_input(&command, "cmd"), "cmd=[cmd]");
+    assert_eq!(eval_parser_input(&command, "cmd -a"), "cmd=[cmd] arg1=true");
+    assert_eq!(eval_parser_input(&command, "cmd -b"), "cmd=[cmd] arg2=true");
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd -a"),
-        "cmd=[cmd] arg1=true"
-    );
-    assert_eq!(
-        eval_parser_input(&arg_parser, "cmd -b"),
-        "cmd=[cmd] arg2=true"
-    );
-    assert_eq!(
-        eval_parser_input(&arg_parser, "cmd -x"),
+        eval_parser_input(&command, "cmd -x"),
         "Error: UnknownOption"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd --xxx"),
+        eval_parser_input(&command, "cmd --xxx"),
         "Error: UnknownOption"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd -a -b"),
+        eval_parser_input(&command, "cmd -a -b"),
         "cmd=[cmd] arg1=true arg2=true"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd --arg1 --arg2"),
+        eval_parser_input(&command, "cmd --arg1 --arg2"),
         "cmd=[cmd] arg1=true arg2=true"
     );
     //-----------------------------------------------------------------------------------------
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::opt_value("arg1").help("Argument 1").short('a'),
             ArgSpec::opt_value("arg2").help("Argument 2").short('b'),
             ArgSpec::opt_value("arg3").help("Argument 3").short('c'),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-        ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+        Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&arg_parser, "cmd"), "cmd=[cmd]");
+    assert_eq!(eval_parser_input(&command, "cmd"), "cmd=[cmd]");
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd -a value"#),
+        eval_parser_input(&command, r#"cmd -a value"#),
         "cmd=[cmd] arg1=[value]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd -b value"#),
+        eval_parser_input(&command, r#"cmd -b value"#),
         "cmd=[cmd] arg2=[value]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd -a value_a -b value_b"#),
+        eval_parser_input(&command, r#"cmd -a value_a -b value_b"#),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd --arg1 value_a --arg2 value_b"#),
+        eval_parser_input(&command, r#"cmd --arg1 value_a --arg2 value_b"#),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd --arg1=value_a --arg2=value_b"#),
+        eval_parser_input(&command, r#"cmd --arg1=value_a --arg2=value_b"#),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd --arg1="value_a" --arg2="value_b""#),
+        eval_parser_input(&command, r#"cmd --arg1="value_a" --arg2="value_b""#),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd --arg1="value    a" --arg2="value  b""#),
+        eval_parser_input(&command, r#"cmd --arg1="value    a" --arg2="value  b""#),
         "cmd=[cmd] arg1=[value    a] arg2=[value  b]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd --arg3 value_c"#),
+        eval_parser_input(&command, r#"cmd --arg3 value_c"#),
         "cmd=[cmd] arg3=[value_c]"
     );
     //-----------------------------------------------------------------------------------------
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::positional("arg1").help("Argument 1"),
             ArgSpec::positional("arg2").help("Argument 2"),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-        ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+        Command::new(&COMMAND_SPEC, Default::default())
     };
+    assert_eq!(eval_parser_input(&command, "cmd"), "Error: MissingArgument");
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd"),
+        eval_parser_input(&command, r#"cmd value-1"#),
         "Error: MissingArgument"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd value-1"#),
-        "Error: MissingArgument"
-    );
-    assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd value-1 value-2"#),
+        eval_parser_input(&command, r#"cmd value-1 value-2"#),
         "cmd=[cmd] arg1=[value-1] arg2=[value-2]"
     );
     //-----------------------------------------------------------------------------------------
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::positional("arg1").help("Argument 1"),
             ArgSpec::positional("arg2").zero_or_one().help("Argument 2"),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-        ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+        Command::new(&COMMAND_SPEC, Default::default())
     };
+    assert_eq!(eval_parser_input(&command, "cmd"), "Error: MissingArgument");
     assert_eq!(
-        eval_parser_input(&arg_parser, "cmd"),
-        "Error: MissingArgument"
-    );
-    assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd value-1"#),
+        eval_parser_input(&command, r#"cmd value-1"#),
         "cmd=[cmd] arg1=[value-1]"
     );
     assert_eq!(
-        eval_parser_input(&arg_parser, r#"cmd value-1 value-2"#),
+        eval_parser_input(&command, r#"cmd value-1 value-2"#),
         "cmd=[cmd] arg1=[value-1] arg2=[value-2]"
     );
     //-----------------------------------------------------------------------------------------
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::opt_flag("flag").help("Optional flag"),
             ArgSpec::opt_value("opt").help("Optional value"),
             ArgSpec::sub_command().help("Sub-command"),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-        ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+        Command::new(&COMMAND_SPEC, Default::default())
     };
     let mut args = Args::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
     assert_eq!(
-        eval_parser(&arg_parser, &mut args),
+        eval_parser(&command, &mut args),
         "cmd=[cmd] flag=true opt=[value] sub_command=[add]"
     );
-    let arg_parser = {
+    let command = {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::opt_flag("sub-flag").help("Optional sub-flag"),
             ArgSpec::opt_value("sub-opt").help("Optional sub-value"),
             ArgSpec::positional("sub-arg1").help("Argument 1"),
             ArgSpec::positional("sub-arg2").help("Argument 2"),
         ];
-        const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-        ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new().skip_command())
+        const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+        Command::new(&COMMAND_SPEC, ParseConfig::new().skip_command())
     };
     assert_eq!(
-        eval_parser(&arg_parser, &mut args),
+        eval_parser(&command, &mut args),
         "sub-flag=true sub-opt=[value] sub-arg1=[value1] sub-arg2=[value2]"
     );
 }
@@ -204,8 +192,8 @@ fn short_options_support_groups_and_attached_values() {
         ArgSpec::opt_flag("other").short('b'),
         ArgSpec::opt_value("unicode").short('\u{1f980}'),
     ];
-    const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-    let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+    let parser = Command::new(&COMMAND_SPEC, ParseConfig::new());
     for input in [
         &["cmd", "-ab\u{1f980}", "value"][..],
         &["cmd", "-ab\u{1f980}value"][..],
@@ -265,7 +253,7 @@ fn option_errors_report_static_argument_names() {
         ArgSpec::opt_value("value_field").long("value"),
     ];
     const SPEC: CommandSpec = CommandSpec::new(SPECS);
-    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let parser = Command::new(&SPEC, ParseConfig::new());
     assert_eq!(
         parser.parse(["app", "--flag=bad"], |_| {}),
         Err(ArgError::UnexpectedOptValue("flag_field"))
@@ -299,7 +287,7 @@ fn grouped_short_options_preserve_multiple_values_and_break_parsing() {
         ArgSpec::opt_flag("stop").short('s').break_parsing(),
     ];
     const SPEC: CommandSpec = CommandSpec::new(SPECS);
-    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let parser = Command::new(&SPEC, ParseConfig::new());
     let mut values = alloc::vec::Vec::new();
     parser
         .parse(["app", "-fia,b", "c"], |arg| {
@@ -338,7 +326,7 @@ fn multiple_values_respect_counts_and_break_parsing() {
         .value_delimiter(',')
         .break_parsing()];
     const SPEC: CommandSpec = CommandSpec::new(SPECS);
-    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let parser = Command::new(&SPEC, ParseConfig::new());
     let mut args = ["app", "--items", "a,b", "remaining"].into_iter();
     let mut found = alloc::vec::Vec::new();
     parser
@@ -353,7 +341,7 @@ fn multiple_values_respect_counts_and_break_parsing() {
 
     const POSITIONALS: &[ArgSpec] = &[ArgSpec::positional("items").num_args(2, 2)];
     const POSITIONAL_SPEC: CommandSpec = CommandSpec::new(POSITIONALS);
-    let parser = ArgParser::new(&POSITIONAL_SPEC, ArgConfig::new());
+    let parser = Command::new(&POSITIONAL_SPEC, ParseConfig::new());
     assert_eq!(
         parser.parse(["app", "a"], |_| {}),
         Err(ArgError::InvalidValueCount("items"))
@@ -373,7 +361,7 @@ fn value_names_infer_counts_and_explicit_num_args_takes_precedence() {
             .value_names(&["FIRST", "SECOND"]),
     ];
     const SPEC: CommandSpec = CommandSpec::new(SPECS);
-    let parser = ArgParser::new(&SPEC, ArgConfig::new());
+    let parser = Command::new(&SPEC, ParseConfig::new());
     assert_eq!(
         parser.parse(["app", "--pair", "one"], |_| {}),
         Err(ArgError::InvalidValueCount("pair"))
@@ -404,15 +392,58 @@ fn value_names_infer_counts_and_explicit_num_args_takes_precedence() {
     );
 }
 
+#[test]
+fn async_help_writes_to_embedded_writer() {
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(&[]).name("app");
+    let command = Command::new(&COMMAND_SPEC, ParseConfig::new());
+    let mut buffer = [0; 32];
+    let mut writer = &mut buffer[..];
+    let mut printer = const_args::ArgPrinterAsync::new(&mut writer);
+    embassy_futures::block_on(command.emit_help_async(&mut printer)).unwrap();
+    let written = 32 - writer.len();
+    assert_eq!(&buffer[..written], b"Usage: app\n");
+
+    let mut buffer = [0; 32];
+    let mut writer = &mut buffer[..];
+    embassy_futures::block_on(command.print_help_async(&mut writer)).unwrap();
+    let written = 32 - writer.len();
+    assert_eq!(&buffer[..written], b"Usage: app\n");
+
+    let mut short_buffer = [0; 2];
+    let mut writer = &mut short_buffer[..];
+    assert!(matches!(
+        embassy_futures::block_on(command.print_help_async(&mut writer)),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
+#[test]
+fn print_help_blocking_writes_to_embedded_writer() {
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(&[]).name("app");
+    let command = Command::new(&COMMAND_SPEC, ParseConfig::new());
+    let mut buffer = [0; 32];
+    let mut writer = &mut buffer[..];
+    command.print_help_blocking(&mut writer).unwrap();
+    let written = 32 - writer.len();
+    assert_eq!(&buffer[..written], b"Usage: app\n");
+
+    let mut short_buffer = [0; 2];
+    let mut writer = &mut short_buffer[..];
+    assert!(matches!(
+        command.print_help_blocking(&mut writer),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn test_print_help_std() {
     const ARG_SPECS: &[ArgSpec] = &[ArgSpec::opt_flag("flag")];
-    const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-    let arg_parser = ArgParser::new(&ARG_PARSER_SPEC, Default::default());
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+    let command = Command::new(&COMMAND_SPEC, Default::default());
     let mut output = std::vec::Vec::new();
 
-    arg_parser.print_help_std(&mut output).unwrap();
+    command.print_help_std(&mut output).unwrap();
 
     assert_eq!(output, b"Options:\n       --flag\n");
 }
@@ -424,8 +455,8 @@ fn print_help_displays_unicode_short_option() {
         ArgSpec::opt_flag("flag").short('\u{1f980}').help("Flag"),
         ArgSpec::opt_flag("plain"),
     ];
-    const ARG_PARSER_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
-    let parser = ArgParser::new(&ARG_PARSER_SPEC, ArgConfig::new());
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
+    let parser = Command::new(&COMMAND_SPEC, ParseConfig::new());
     let mut output = std::vec::Vec::new();
     parser.print_help_std(&mut output).unwrap();
     assert_eq!(

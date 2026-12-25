@@ -1113,9 +1113,9 @@ fn body(
         }
     }
     let config = if skip_command {
-        quote!(::const_args::ArgConfig::new().skip_command())
+        quote!(::const_args::ParseConfig::new().skip_command())
     } else {
-        quote!(::const_args::ArgConfig::new())
+        quote!(::const_args::ParseConfig::new())
     };
     let parse = if borrowed {
         format_ident!("parse")
@@ -1130,7 +1130,7 @@ fn body(
         const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
         const __CONST_ARGS_PARSER_SPEC: ::const_args::CommandSpec =
             #parser_spec;
-        let __const_args_parser = ::const_args::ArgParser::new(&__CONST_ARGS_PARSER_SPEC, #config);
+        let __const_args_parser = ::const_args::Command::new(&__CONST_ARGS_PARSER_SPEC, #config);
         __const_args_parser.#parse(&mut __const_args_iter, |arg| {
             match arg {
                 #(#arms,)*
@@ -1211,10 +1211,10 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
                 false #(|| self.#version_fields)*
             }
 
-            pub fn command() -> ::const_args::ArgParser {
+            pub fn command() -> ::const_args::Command {
                 const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
                 const PARSER_SPEC: ::const_args::CommandSpec = #parser_spec;
-                ::const_args::ArgParser::new(&PARSER_SPEC, ::const_args::ArgConfig::new())
+                ::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new())
             }
 
             pub fn try_parse_from<#method_lt __ConstArgsIter>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
@@ -1382,7 +1382,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
         commands.push(quote!(#name => {
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
             const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
-            Ok(::const_args::ArgParser::new(&PARSER_SPEC, ::const_args::ArgConfig::new().skip_command()))
+            Ok(::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command()))
         }));
         borrowed.push(quote!(#index => { #parse }));
         let fields = fields_info(&variant.fields)?;
@@ -1457,7 +1457,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
                 #version_body
             }
 
-            pub fn command_for(name: &str) -> Result<::const_args::ArgParser, ::const_args::ArgError> {
+            pub fn command_for(name: &str) -> Result<::const_args::Command, ::const_args::ArgError> {
                 match name {
                     #(#commands,)*
                     _ => Err(::const_args::ArgError::UnknownSubcommand),

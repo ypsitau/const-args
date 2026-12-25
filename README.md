@@ -50,9 +50,9 @@ Whitespace separates tokens except inside single or double quotes. Quotes are
 preserved in the returned slices; an unclosed quote extends to the end of the
 input. Escape sequences and shell expansions are not interpreted. The public
 `unquote` function removes matching quotes surrounding an entire token, and
-`ArgParser` applies it to argument values.
+`Command` applies it to argument values.
 
-`Args` can be passed directly to `ArgParser::parse` or a derive-generated
+`Args` can be passed directly to `Command::parse` or a derive-generated
 `try_parse_from`. By default, the first token is treated as the command name.
 
 ## Derive
@@ -91,7 +91,7 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
 
 `#[derive(Parser)]` generates these associated methods on the struct:
 
-- `command() -> ArgParser`: returns a parser with the generated static
+- `command() -> Command`: returns a parser with the generated static
   specification, for example to print help.
 - `try_parse_from(args) -> Result<Self, ArgError>`: parses an iterator of
   `&str`, including the command name as its first item. Borrowed fields refer
@@ -369,7 +369,7 @@ have named fields, including another subcommand. Their default names use
 kebab-case; override a name with `#[command(name = "name")]`.
 
 `Cli::command()` and `Command::command_for("add")` expose the generated static
-argument specifications as `ArgParser`s for help printing. Help flags and
+argument specifications as `Command`s for help printing. Help flags and
 process exit are not automatic. The generated parsers return `ArgError` rather
 than printing or exiting.
 

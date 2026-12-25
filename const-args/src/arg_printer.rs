@@ -10,25 +10,25 @@ pub trait ArgPrinter {
 
     fn about(
         &mut self,
-        arg_parser_spec: &CommandSpec,
+        command_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            if !arg_parser_spec.long_about.is_empty() {
+            if !command_spec.long_about.is_empty() {
                 if *proceeded {
                     self.newline().await?;
                 }
-                self.text(arg_parser_spec.long_about).await?;
-                if !arg_parser_spec.long_about.ends_with('\n') {
+                self.text(command_spec.long_about).await?;
+                if !command_spec.long_about.ends_with('\n') {
                     self.newline().await?;
                 }
                 *proceeded = true;
-            } else if !arg_parser_spec.about.is_empty() {
+            } else if !command_spec.about.is_empty() {
                 if *proceeded {
                     self.newline().await?;
                 }
-                self.text(arg_parser_spec.about).await?;
-                if !arg_parser_spec.about.ends_with('\n') {
+                self.text(command_spec.about).await?;
+                if !command_spec.about.ends_with('\n') {
                     self.newline().await?;
                 }
                 *proceeded = true;
@@ -39,26 +39,26 @@ pub trait ArgPrinter {
 
     fn usage(
         &mut self,
-        arg_parser_spec: &CommandSpec,
+        command_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            if arg_parser_spec.name.is_empty() {
+            if command_spec.name.is_empty() {
                 return Ok(());
             }
             if *proceeded {
                 self.newline().await?;
             }
             self.text("Usage: ").await?;
-            self.command_name(arg_parser_spec.name).await?;
-            let has_options = arg_parser_spec
+            self.command_name(command_spec.name).await?;
+            let has_options = command_spec
                 .arg_specs
                 .iter()
                 .any(|arg_spec| arg_spec.is_option());
             if has_options {
                 self.text(" [OPTIONS]").await?;
             }
-            for arg_spec in arg_parser_spec
+            for arg_spec in command_spec
                 .arg_specs
                 .iter()
                 .filter(|arg_spec| arg_spec.is_positional())
@@ -83,11 +83,11 @@ pub trait ArgPrinter {
 
     fn arguments(
         &mut self,
-        arg_parser_spec: &CommandSpec,
+        command_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            let has_positionals = arg_parser_spec
+            let has_positionals = command_spec
                 .arg_specs
                 .iter()
                 .any(|arg_spec| arg_spec.is_positional());
@@ -98,14 +98,14 @@ pub trait ArgPrinter {
                 self.newline().await?;
             }
             self.heading("Arguments").await?;
-            let max_name_len = arg_parser_spec
+            let max_name_len = command_spec
                 .arg_specs
                 .iter()
                 .filter(|arg_spec| arg_spec.is_positional())
                 .map(|arg_spec| arg_spec.positional_name_width())
                 .max()
                 .unwrap_or(0);
-            for arg_spec in arg_parser_spec
+            for arg_spec in command_spec
                 .arg_specs
                 .iter()
                 .filter(|arg_spec| arg_spec.is_positional())
@@ -121,11 +121,11 @@ pub trait ArgPrinter {
 
     fn options(
         &mut self,
-        arg_parser_spec: &CommandSpec,
+        command_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            let has_options = arg_parser_spec
+            let has_options = command_spec
                 .arg_specs
                 .iter()
                 .any(|arg_spec| arg_spec.is_option());
@@ -136,20 +136,20 @@ pub trait ArgPrinter {
                 self.newline().await?;
             }
             self.heading("Options").await?;
-            let max_long_len = arg_parser_spec
+            let max_long_len = command_spec
                 .arg_specs
                 .iter()
                 .map(|arg_spec| arg_spec.long.len())
                 .max()
                 .unwrap_or(0);
-            let max_value_name_len = arg_parser_spec
+            let max_value_name_len = command_spec
                 .arg_specs
                 .iter()
                 .filter(|arg_spec| arg_spec.is_opt_value())
                 .map(|arg_spec| arg_spec.option_value_name_width())
                 .max()
                 .unwrap_or(0);
-            for arg_spec in arg_parser_spec
+            for arg_spec in command_spec
                 .arg_specs
                 .iter()
                 .filter(|arg_spec| arg_spec.is_option())
@@ -320,6 +320,7 @@ pub trait ArgPrinter {
 //-----------------------------------------------------------------------------
 // ArgPrinterAsync
 //-----------------------------------------------------------------------------
+/// Wraps an asynchronous writer for use as an [`ArgPrinter`].
 pub struct ArgPrinterAsync<W> {
     writer: W,
 }

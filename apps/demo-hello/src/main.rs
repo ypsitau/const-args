@@ -1,4 +1,4 @@
-use const_args::{Arg, ArgParser, ArgSpec};
+use const_args::{Arg, ArgSpec, Command};
 use std::env;
 
 fn main() {
@@ -25,7 +25,7 @@ fn main() {
                 arg1: None,
                 arg2: None,
             };
-            let arg_parser = {
+            let command = {
                 const ARG_SPECS: &[ArgSpec] = &[
                     ArgSpec::opt_flag("help")
                         .short('h')
@@ -38,13 +38,13 @@ fn main() {
                     ArgSpec::positional("arg1").optional().help("Argument 1"),
                     ArgSpec::positional("arg2").optional().help("Argument 2"),
                 ];
-                const ARG_PARSER_SPEC: const_args::CommandSpec =
+                const COMMAND_SPEC: const_args::CommandSpec =
                     const_args::CommandSpec::new(ARG_SPECS)
                         .name("demo-hello")
                         .version("0.1.0");
-                ArgParser::new(&ARG_PARSER_SPEC, Default::default())
+                Command::new(&COMMAND_SPEC, Default::default())
             };
-            if let Err(err) = arg_parser.parse(iter, |arg| match arg {
+            if let Err(err) = command.parse(iter, |arg| match arg {
                 Arg::Command(name) => args.cmd_name = name,
                 Arg::OptFlag("help") => args.help = true,
                 Arg::OptFlag("flag1") => args.flag1 = true,
@@ -58,7 +58,7 @@ fn main() {
                 panic!("Error parsing arguments: {}", err);
             }
             if args.help {
-                arg_parser.print_help_std(&mut std::io::stderr()).unwrap();
+                command.print_help_std(&mut std::io::stderr()).unwrap();
                 std::process::exit(0);
             }
             args

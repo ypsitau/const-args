@@ -7,7 +7,7 @@ fn parse_each_preserves_iterator_and_early_break() {
         const_args::ArgSpec::positional("required"),
     ];
     const PARSER_SPEC: const_args::CommandSpec = const_args::CommandSpec::new(SPECS);
-    let parser = const_args::ArgParser::new(&PARSER_SPEC, const_args::ArgConfig::new());
+    let parser = const_args::Command::new(&PARSER_SPEC, const_args::ParseConfig::new());
     let mut args = vec![
         String::from("app"),
         String::from("--help"),

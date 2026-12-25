@@ -1,4 +1,4 @@
-use crate::{ArgPrinter, ArgSpec, CommandSpec};
+use crate::{ArgSpec, CommandSpec};
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -50,14 +50,14 @@ pub enum Arg<'a> {
 }
 
 //-----------------------------------------------------------------------------
-// ArgConfig
+// ParseConfig
 //-----------------------------------------------------------------------------
 
-pub struct ArgConfig {
+pub struct ParseConfig {
     pub skip_command: bool,
 }
 
-impl ArgConfig {
+impl ParseConfig {
     pub const fn new() -> Self {
         Self {
             skip_command: false,
@@ -70,7 +70,7 @@ impl ArgConfig {
     }
 }
 
-impl Default for ArgConfig {
+impl Default for ParseConfig {
     fn default() -> Self {
         Self::new()
     }
@@ -85,18 +85,18 @@ pub enum ArgHelpEvent {
 }
 
 //-----------------------------------------------------------------------------
-// ArgParser
+// Command
 //-----------------------------------------------------------------------------
-pub struct ArgParser {
-    arg_parser_spec: &'static CommandSpec,
-    config: ArgConfig,
+pub struct Command {
+    command_spec: &'static CommandSpec,
+    parse_config: ParseConfig,
 }
 
-impl ArgParser {
-    pub fn new(arg_parser_spec: &'static CommandSpec, config: ArgConfig) -> Self {
+impl Command {
+    pub fn new(command_spec: &'static CommandSpec, parse_config: ParseConfig) -> Self {
         Self {
-            arg_parser_spec,
-            config,
+            command_spec,
+            parse_config,
         }
     }
 
@@ -107,7 +107,7 @@ impl ArgParser {
     ) -> Result<(), ArgError> {
         let mut state = ParseState::new(self);
         let mut args = args.into_iter();
-        if !self.config.skip_command {
+        if !self.parse_config.skip_command {
             if let Some(name) = args.next() {
                 handler(Arg::Command(name));
             }
@@ -132,7 +132,7 @@ impl ArgParser {
     {
         let mut state = ParseState::new(self);
         let mut args = args.into_iter();
-        if !self.config.skip_command {
+        if !self.parse_config.skip_command {
             if let Some(name) = args.next() {
                 handler(Arg::Command(name.as_ref()));
             }
@@ -150,7 +150,7 @@ impl ArgParser {
         i_arg_spec: &mut usize,
         repeat: bool,
     ) -> Option<&'static ArgSpec> {
-        let arg_specs = &self.arg_parser_spec.arg_specs;
+        let arg_specs = &self.command_spec.arg_specs;
         if *i_arg_spec == usize::MAX {
             *i_arg_spec = 0;
         } else if *i_arg_spec < arg_specs.len() {
@@ -170,26 +170,12 @@ impl ArgParser {
         None
     }
 
-    pub async fn emit_help_async<Printer: ArgPrinter>(
-        &self,
-        printer: &mut Printer,
-    ) -> Result<(), Printer::Error> {
-        self.arg_parser_spec.print_help(printer).await
-    }
-
-    pub fn emit_help_blocking<Printer: ArgPrinter>(
-        &self,
-        printer: &mut Printer,
-    ) -> Result<(), Printer::Error> {
-        embassy_futures::block_on(self.emit_help_async(printer))
-    }
-
     pub async fn print_help_async<Writer: embedded_io_async::Write>(
         &self,
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterAsync::new(writer);
-        self.emit_help_async(&mut printer).await
+        self.command_spec.print_help(&mut printer).await
     }
 
     pub fn print_help_blocking<Writer: embedded_io::Write>(
@@ -197,7 +183,7 @@ impl ArgParser {
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterBlocking::new(writer);
-        embassy_futures::block_on(self.emit_help_async(&mut printer))
+        embassy_futures::block_on(self.command_spec.print_help(&mut printer))
     }
 
     #[cfg(feature = "std")]
@@ -206,7 +192,7 @@ impl ArgParser {
         writer: &mut Writer,
     ) -> Result<(), std::io::Error> {
         let mut printer = crate::ArgPrinterStd::new(writer);
-        embassy_futures::block_on(self.emit_help_async(&mut printer))
+        embassy_futures::block_on(self.command_spec.print_help(&mut printer))
     }
 }
 
@@ -214,7 +200,7 @@ impl ArgParser {
 // ParseState
 //-----------------------------------------------------------------------------
 struct ParseState<'p> {
-    parser: &'p ArgParser,
+    parser: &'p Command,
     arg_spec_expected: Option<&'static ArgSpec>,
     i_arg_spec: usize,
     skip_finish: bool,
@@ -223,7 +209,7 @@ struct ParseState<'p> {
 }
 
 impl<'p> ParseState<'p> {
-    fn new(parser: &'p ArgParser) -> Self {
+    fn new(parser: &'p Command) -> Self {
         Self {
             parser,
             arg_spec_expected: None,
@@ -239,7 +225,7 @@ impl<'p> ParseState<'p> {
         arg: &'a str,
         handler: &mut impl FnMut(Arg<'a>),
     ) -> Result<bool, ArgError> {
-        let arg_specs = &self.parser.arg_parser_spec.arg_specs;
+        let arg_specs = &self.parser.command_spec.arg_specs;
         if let Some((spec, count)) = self.multiple_option.take() {
             if count < spec.max_values
                 && (!arg.starts_with('-') || (spec.allow_negative_values && is_negative_value(arg)))
@@ -381,7 +367,7 @@ impl<'p> ParseState<'p> {
     }
 
     fn next_positional(&mut self) -> Option<&'static ArgSpec> {
-        let current = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec);
+        let current = self.parser.command_spec.arg_specs.get(self.i_arg_spec);
         let repeat = !current
             .is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
         let previous = self.i_arg_spec;
@@ -445,7 +431,7 @@ impl<'p> ParseState<'p> {
         if let (Some(short), None) = (chars.next(), chars.next()) {
             if self
                 .parser
-                .arg_parser_spec
+                .command_spec
                 .arg_specs
                 .iter()
                 .any(|spec| spec.short == Some(short))
@@ -454,7 +440,7 @@ impl<'p> ParseState<'p> {
             }
         }
         let mut next = self.i_arg_spec;
-        let current = self.parser.arg_parser_spec.arg_specs.get(next);
+        let current = self.parser.command_spec.arg_specs.get(next);
         let repeat = !current
             .is_some_and(|spec| spec.multiple_values && self.positional_count >= spec.max_values);
         let spec = self.parser.next_positional_arg_spec(&mut next, repeat)?;
@@ -479,7 +465,7 @@ impl<'p> ParseState<'p> {
             return Err(ArgError::MissingOptValue(spec.name));
         }
         let mut repeat = true;
-        if let Some(spec) = self.parser.arg_parser_spec.arg_specs.get(self.i_arg_spec) {
+        if let Some(spec) = self.parser.command_spec.arg_specs.get(self.i_arg_spec) {
             if spec.multiple_values && spec.is_positional() {
                 Self::check_multiple_count(spec, self.positional_count, false)?;
                 repeat = false;
