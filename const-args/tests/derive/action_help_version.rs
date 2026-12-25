@@ -95,9 +95,9 @@ mod shorthand {
 
     #[derive(Parser)]
     struct Cli {
-        #[arg(short = 'h', action-help)]
+        #[arg(short = 'h', action_help)]
         help: bool,
-        #[arg(long, action-version)]
+        #[arg(long, action_version)]
         version: bool,
         #[command(subcommand)]
         command: Option<Command>,
@@ -106,9 +106,9 @@ mod shorthand {
     #[derive(Subcommand)]
     enum Command {
         Run {
-            #[arg(long, action-help)]
+            #[arg(long, action_help)]
             help: bool,
-            #[arg(long, action-version)]
+            #[arg(long, action_version)]
             version: bool,
         },
     }

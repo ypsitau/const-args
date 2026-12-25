@@ -10,9 +10,9 @@ struct Args<'a> {
     ///
     /// second line of help text
     /// third line of help text
-    #[arg(short = 'h', long, action-help)]
+    #[arg(short = 'h', long, action_help)]
     help: bool,
-    #[arg(short = 'v', long, action-version)]
+    #[arg(short = 'v', long, action_version)]
     version: bool,
     /// Flag 1
     #[arg(short = 'f', long)]
