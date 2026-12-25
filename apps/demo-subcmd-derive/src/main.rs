@@ -72,18 +72,40 @@ fn main() {
         return;
     }
 
-    let subcommand_help = match &parsed.subcmd {
-        Some(Subcmd::Add { help: true, .. }) => Some("add"),
-        Some(Subcmd::Remove { help: true, .. }) => Some("remove"),
-        _ => None,
-    };
-    if let Some(name) = subcommand_help {
-        Subcmd::command_for(name)
-            .expect("known subcommand")
-            .print_help_std(&mut std::io::stderr())
-            .unwrap();
-        return;
+    match &parsed.subcmd {
+        Some(Subcmd::Add { help, aflag1: _, aflag2: _, avalue1: _, avalue2: _ }) => {
+            if *help {
+                Subcmd::command_for("add")
+                    .expect("known subcommand")
+                    .print_help_std(&mut std::io::stderr())
+                    .unwrap();
+                return;
+            }
+        }
+        Some(Subcmd::Remove { help, rflag1: _, rflag2: _, rvalue1: _, rvalue2: _  }) => {
+            if *help {
+                Subcmd::command_for("remove")
+                    .expect("known subcommand")
+                    .print_help_std(&mut std::io::stderr())
+                    .unwrap();
+                return;
+            }
+        }
+        _ => {}
     }
+
+    //let subcommand_help = match &parsed.subcmd {
+    //    Some(Subcmd::Add { help: true, .. }) => Some("add"),
+    //    Some(Subcmd::Remove { help: true, .. }) => Some("remove"),
+    //    _ => None,
+    //};
+    //if let Some(name) = subcommand_help {
+    //    Subcmd::command_for(name)
+    //        .expect("known subcommand")
+    //        .print_help_std(&mut std::io::stderr())
+    //        .unwrap();
+    //    return;
+    //}
 
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);
