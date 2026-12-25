@@ -3,7 +3,6 @@ use crate::{ArgPrinter, ArgSpec};
 //-----------------------------------------------------------------------------
 // CommandSpec
 //-----------------------------------------------------------------------------
-
 pub struct CommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
     pub(crate) name: &'static str,
