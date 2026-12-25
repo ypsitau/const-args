@@ -18,7 +18,7 @@ fn parses_hello_arguments() {
 #[test]
 fn parses_combined_short_options() {
     let output = Command::new(env!("CARGO_BIN_EXE_demo-hello-derive"))
-        .args(["-fgvexample", "first"])
+        .args(["-fgVexample", "first"])
         .output()
         .unwrap();
     assert!(output.status.success());
