@@ -5,7 +5,7 @@ use std::env;
 #[allow(dead_code)]
 struct Args<'a> {
     /// Show help for the main command
-    #[arg(short, long)]
+    #[arg(short, long, action_help)]
     help: bool,
     /// Flag 1
     #[arg(short, long)]
@@ -29,7 +29,7 @@ struct Args<'a> {
 enum Subcmd<'a> {
     Add {
         /// Show help for the add subcommand
-        #[arg(short = 'h', long)]
+        #[arg(short = 'h', long, action_help)]
         help: bool,
         /// Flag 1 for the add subcommand
         #[arg(short = 'f', long)]
@@ -46,7 +46,7 @@ enum Subcmd<'a> {
     },
     Remove {
         /// Show help for the remove subcommand
-        #[arg(short = 'h', long)]
+        #[arg(short = 'h', long, action_help)]
         help: bool,
         /// Flag 1 for the remove subcommand
         #[arg(short = 'f', long)]
@@ -68,8 +68,7 @@ fn main() {
     let parsed = Args::try_parse_from(args.iter().map(String::as_str))
         .unwrap_or_else(|err| panic!("Error parsing arguments: {}", err));
 
-    if parsed.help {
-        Args::command().print_help_std(&mut std::io::stderr()).unwrap();
+    if parsed.handle_help_std(&mut std::io::stderr()).unwrap() {
         return;
     }
 
