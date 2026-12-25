@@ -175,7 +175,7 @@ impl Command {
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterAsync::new(writer);
-        self.command_spec.print_help(&mut printer).await
+        self.command_spec.print_help_async(&mut printer).await
     }
 
     pub fn print_help_blocking<Writer: embedded_io::Write>(

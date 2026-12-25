@@ -456,7 +456,7 @@ impl CommandSpec {
 }
 
 impl CommandSpec {
-    pub async fn print_help<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
+    pub async fn print_help_async<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
     where
         Printer: ArgPrinter,
     {
@@ -472,6 +472,6 @@ impl CommandSpec {
     where
         Printer: ArgPrinter,
     {
-        embassy_futures::block_on(self.print_help(printer))
+        embassy_futures::block_on(self.print_help_async(printer))
     }
 }
