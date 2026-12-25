@@ -399,7 +399,7 @@ fn async_help_writes_to_embedded_writer() {
     let mut buffer = [0; 32];
     let mut writer = &mut buffer[..];
     let mut printer = const_args::ArgPrinterAsync::new(&mut writer);
-    embassy_futures::block_on(command.emit_help_async(&mut printer)).unwrap();
+    embassy_futures::block_on(command.command_spec.print_help(&mut printer)).unwrap();
     let written = 32 - writer.len();
     assert_eq!(&buffer[..written], b"Usage: app\n");
 

@@ -88,7 +88,7 @@ pub enum ArgHelpEvent {
 // Command
 //-----------------------------------------------------------------------------
 pub struct Command {
-    command_spec: &'static CommandSpec,
+    pub command_spec: &'static CommandSpec,
     parse_config: ParseConfig,
 }
 
@@ -183,7 +183,7 @@ impl Command {
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterBlocking::new(writer);
-        embassy_futures::block_on(self.command_spec.print_help(&mut printer))
+        self.command_spec.print_help_blocking(&mut printer)
     }
 
     #[cfg(feature = "std")]
@@ -192,7 +192,7 @@ impl Command {
         writer: &mut Writer,
     ) -> Result<(), std::io::Error> {
         let mut printer = crate::ArgPrinterStd::new(writer);
-        embassy_futures::block_on(self.command_spec.print_help(&mut printer))
+        self.command_spec.print_help_blocking(&mut printer)
     }
 }
 

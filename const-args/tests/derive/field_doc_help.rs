@@ -56,7 +56,7 @@ fn field_doc_comments_supply_help_text() {
     }
 
     let mut printer = LongHelpPrinter(String::new());
-    DocHelp::command().emit_help_blocking(&mut printer).unwrap();
+    DocHelp::command().command_spec.print_help_blocking(&mut printer);
     assert!(printer.0.contains("Explicit long help."));
     assert!(printer.0.contains("Uses an existing path."));
 }
