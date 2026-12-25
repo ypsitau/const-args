@@ -405,10 +405,10 @@ struct Args {
 }
 
 //-----------------------------------------------------------------------------
-// ArgParserSpec
+// CommandSpec
 //-----------------------------------------------------------------------------
 
-pub struct ArgParserSpec {
+pub struct CommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
     pub(crate) name: &'static str,
     pub(crate) version: &'static str,
@@ -417,7 +417,7 @@ pub struct ArgParserSpec {
     pub(crate) long_about: &'static str,
 }
 
-impl ArgParserSpec {
+impl CommandSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
         Self {
             arg_specs,
@@ -455,7 +455,7 @@ impl ArgParserSpec {
     }
 }
 
-impl ArgParserSpec {
+impl CommandSpec {
     pub async fn print_help<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
     where
         Printer: ArgPrinter,

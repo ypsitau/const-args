@@ -1,6 +1,6 @@
 use core::future::Future;
 
-use crate::{ArgParserSpec, ArgSpec};
+use crate::{ArgSpec, CommandSpec};
 
 //-----------------------------------------------------------------------------
 // ArgPrinter
@@ -10,7 +10,7 @@ pub trait ArgPrinter {
 
     fn about(
         &mut self,
-        arg_parser_spec: &ArgParserSpec,
+        arg_parser_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
@@ -39,7 +39,7 @@ pub trait ArgPrinter {
 
     fn usage(
         &mut self,
-        arg_parser_spec: &ArgParserSpec,
+        arg_parser_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
@@ -83,7 +83,7 @@ pub trait ArgPrinter {
 
     fn arguments(
         &mut self,
-        arg_parser_spec: &ArgParserSpec,
+        arg_parser_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
@@ -121,7 +121,7 @@ pub trait ArgPrinter {
 
     fn options(
         &mut self,
-        arg_parser_spec: &ArgParserSpec,
+        arg_parser_spec: &CommandSpec,
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {

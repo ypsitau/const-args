@@ -27,7 +27,10 @@ fn main() {
             };
             let arg_parser = {
                 const ARG_SPECS: &[ArgSpec] = &[
-                    ArgSpec::opt_flag("help").short('h').help("Show help").break_parsing(),
+                    ArgSpec::opt_flag("help")
+                        .short('h')
+                        .help("Show help")
+                        .break_parsing(),
                     ArgSpec::opt_flag("flag1").short('f').help("Flag 1"),
                     ArgSpec::opt_flag("flag2").short('g').help("Flag 2"),
                     ArgSpec::opt_value("value1").short('v').help("Value 1"),
@@ -35,22 +38,22 @@ fn main() {
                     ArgSpec::positional("arg1").optional().help("Argument 1"),
                     ArgSpec::positional("arg2").optional().help("Argument 2"),
                 ];
-                const ARG_PARSER_SPEC: const_args::ArgParserSpec =
-                    const_args::ArgParserSpec::new(ARG_SPECS).name("demo-hello").version("0.1.0");
+                const ARG_PARSER_SPEC: const_args::CommandSpec =
+                    const_args::CommandSpec::new(ARG_SPECS)
+                        .name("demo-hello")
+                        .version("0.1.0");
                 ArgParser::new(&ARG_PARSER_SPEC, Default::default())
             };
-            if let Err(err) = arg_parser.parse(iter, |arg| {
-                match arg {
-                    Arg::Command(name) => args.cmd_name = name,
-                    Arg::OptFlag("help") => args.help = true,
-                    Arg::OptFlag("flag1") => args.flag1 = true,
-                    Arg::OptFlag("flag2") => args.flag2 = true,
-                    Arg::OptValue("value1", value) => args.value1 = Some(value),
-                    Arg::OptValue("value2", value) => args.value2 = Some(value),
-                    Arg::Positional("arg1", value) => args.arg1 = Some(value),
-                    Arg::Positional("arg2", value) => args.arg2 = Some(value),
-                    _ => (),
-                }
+            if let Err(err) = arg_parser.parse(iter, |arg| match arg {
+                Arg::Command(name) => args.cmd_name = name,
+                Arg::OptFlag("help") => args.help = true,
+                Arg::OptFlag("flag1") => args.flag1 = true,
+                Arg::OptFlag("flag2") => args.flag2 = true,
+                Arg::OptValue("value1", value) => args.value1 = Some(value),
+                Arg::OptValue("value2", value) => args.value2 = Some(value),
+                Arg::Positional("arg1", value) => args.arg1 = Some(value),
+                Arg::Positional("arg2", value) => args.arg2 = Some(value),
+                _ => (),
             }) {
                 panic!("Error parsing arguments: {}", err);
             }

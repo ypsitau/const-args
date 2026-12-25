@@ -1,4 +1,4 @@
-use crate::{ArgParserSpec, ArgPrinter, ArgSpec};
+use crate::{ArgPrinter, ArgSpec, CommandSpec};
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -88,12 +88,12 @@ pub enum ArgHelpEvent {
 // ArgParser
 //-----------------------------------------------------------------------------
 pub struct ArgParser {
-    arg_parser_spec: &'static ArgParserSpec,
+    arg_parser_spec: &'static CommandSpec,
     config: ArgConfig,
 }
 
 impl ArgParser {
-    pub fn new(arg_parser_spec: &'static ArgParserSpec, config: ArgConfig) -> Self {
+    pub fn new(arg_parser_spec: &'static CommandSpec, config: ArgConfig) -> Self {
         Self {
             arg_parser_spec,
             config,
