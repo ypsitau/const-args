@@ -1,5 +1,3 @@
-use crate::ArgPrinter;
-
 //-----------------------------------------------------------------------------
 // ArgOccurrence
 //-----------------------------------------------------------------------------
@@ -401,77 +399,5 @@ struct Args {
             self.arg_occurrence,
             ArgOccurrence::OneOrMore | ArgOccurrence::ZeroOrMore
         )
-    }
-}
-
-//-----------------------------------------------------------------------------
-// CommandSpec
-//-----------------------------------------------------------------------------
-
-pub struct CommandSpec {
-    pub(crate) arg_specs: &'static [ArgSpec],
-    pub(crate) name: &'static str,
-    pub(crate) version: &'static str,
-    pub(crate) author: &'static str,
-    pub(crate) about: &'static str,
-    pub(crate) long_about: &'static str,
-}
-
-impl CommandSpec {
-    pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
-        Self {
-            arg_specs,
-            name: "",
-            version: "",
-            author: "",
-            about: "",
-            long_about: "",
-        }
-    }
-
-    pub const fn name(mut self, name: &'static str) -> Self {
-        self.name = name;
-        self
-    }
-
-    pub const fn version(mut self, version: &'static str) -> Self {
-        self.version = version;
-        self
-    }
-
-    pub const fn author(mut self, author: &'static str) -> Self {
-        self.author = author;
-        self
-    }
-
-    pub const fn about(mut self, about: &'static str) -> Self {
-        self.about = about;
-        self
-    }
-
-    pub const fn long_about(mut self, long_about: &'static str) -> Self {
-        self.long_about = long_about;
-        self
-    }
-}
-
-impl CommandSpec {
-    pub async fn print_help_async<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
-    where
-        Printer: ArgPrinter,
-    {
-        let mut proceeded = false;
-        printer.about(&self, &mut proceeded).await?;
-        printer.usage(&self, &mut proceeded).await?;
-        printer.arguments(&self, &mut proceeded).await?;
-        printer.options(&self, &mut proceeded).await?;
-        Ok(())
-    }
-
-    pub fn print_help_blocking<Printer>(&self, printer: &mut Printer) -> Result<(), Printer::Error>
-    where
-        Printer: ArgPrinter,
-    {
-        embassy_futures::block_on(self.print_help_async(printer))
     }
 }

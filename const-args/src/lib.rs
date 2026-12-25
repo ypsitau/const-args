@@ -12,6 +12,9 @@ pub use args::*;
 mod command;
 pub use command::*;
 
+mod command_spec;
+pub use command_spec::*;
+
 mod arg_printer;
 pub use arg_printer::*;
 
