@@ -418,6 +418,98 @@ fn async_help_writes_to_embedded_writer() {
 }
 
 #[test]
+fn print_version_omits_empty_fields_and_propagates_errors() {
+    for (name, version, expected) in [
+        ("app", "1.0", "app 1.0\n"),
+        ("app", "", "app\n"),
+        ("", "1.0", "1.0\n"),
+        ("", "", ""),
+    ] {
+        let spec = CommandSpec::new(&[]).name(name).version(version);
+
+        let mut buffer = [0; 32];
+        let mut writer = &mut buffer[..];
+        let mut printer = const_args::ArgPrinterAsync::new(&mut writer);
+        embassy_futures::block_on(spec.print_version_async(&mut printer)).unwrap();
+        let written = 32 - writer.len();
+        assert_eq!(&buffer[..written], expected.as_bytes());
+
+        let mut buffer = [0; 32];
+        let mut writer = &mut buffer[..];
+        let mut printer = const_args::ArgPrinterBlocking::new(&mut writer);
+        spec.print_version_blocking(&mut printer).unwrap();
+        let written = 32 - writer.len();
+        assert_eq!(&buffer[..written], expected.as_bytes());
+    }
+
+    let spec = CommandSpec::new(&[]).name("app").version("1.0");
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    let mut printer = const_args::ArgPrinterAsync::new(&mut writer);
+    assert!(matches!(
+        embassy_futures::block_on(spec.print_version_async(&mut printer)),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    let mut printer = const_args::ArgPrinterBlocking::new(&mut writer);
+    assert!(matches!(
+        spec.print_version_blocking(&mut printer),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
+#[test]
+fn command_print_version_to_embedded_writers() {
+    const SPEC: CommandSpec = CommandSpec::new(&[]).name("app").version("1.0");
+    let command = Command::new(&SPEC, ParseConfig::new());
+
+    let mut buffer = [0; 32];
+    let mut writer = &mut buffer[..];
+    embassy_futures::block_on(command.print_version_async(&mut writer)).unwrap();
+    let written = 32 - writer.len();
+    assert_eq!(&buffer[..written], b"app 1.0\n");
+
+    let mut buffer = [0; 32];
+    let mut writer = &mut buffer[..];
+    command.print_version_blocking(&mut writer).unwrap();
+    let written = 32 - writer.len();
+    assert_eq!(&buffer[..written], b"app 1.0\n");
+
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        embassy_futures::block_on(command.print_version_async(&mut writer)),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        command.print_version_blocking(&mut writer),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn command_print_version_to_std_writer() {
+    const SPEC: CommandSpec = CommandSpec::new(&[]).name("app").version("1.0");
+    let command = Command::new(&SPEC, ParseConfig::new());
+    let mut output = std::vec::Vec::new();
+    command.print_version_std(&mut output).unwrap();
+    assert_eq!(output, b"app 1.0\n");
+
+    let mut buffer = [0; 2];
+    let mut writer = std::io::Cursor::new(&mut buffer[..]);
+    assert_eq!(
+        command.print_version_std(&mut writer).unwrap_err().kind(),
+        std::io::ErrorKind::WriteZero
+    );
+}
+
+#[test]
 fn print_help_blocking_writes_to_embedded_writer() {
     const COMMAND_SPEC: CommandSpec = CommandSpec::new(&[]).name("app");
     let command = Command::new(&COMMAND_SPEC, ParseConfig::new());

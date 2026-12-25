@@ -93,6 +93,11 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
 
 - `command() -> Command`: returns a parser with the generated static
   specification, for example to print help.
+- `handle_help_async(writer)` and `handle_help_blocking(writer)`: print help
+  or version information when requested, returning `Result<bool, _>`. Help
+  takes precedence when both are requested. `handle_help_std(writer)` does
+  the same for `std::io::Write` when the `std` feature is enabled. These
+  methods return `false` without writing if neither action is requested.
 - `try_parse_from(args) -> Result<Self, ArgError>`: parses an iterator of
   `&str`, including the command name as its first item. Borrowed fields refer
   directly to the input, which must outlive the result.
@@ -166,6 +171,12 @@ must be string literals.
 These are stored in the generated specification. The default help printer uses
 `long_about` when present, otherwise `about`, and includes the command name in
 usage. It does not display the author or version.
+`CommandSpec::print_version_async` and `print_version_blocking` print the
+command name and version separated by a space, followed by a newline. Empty
+fields are omitted; if both are empty, nothing is printed.
+`Command::print_version_async`, `print_version_blocking`, and `print_version_std`
+provide the same output directly to their respective writer types; the last
+method requires the `std` feature.
 
 On a field of a `Parser` struct or a named `Subcommand` variant, `#[arg(...)]`
 supports:
@@ -195,6 +206,10 @@ supports:
 | `value_parser = expression` | Parse each value using a function or closure returning `Result<T, &'static str>`. |
 | `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
 | `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
+
+Help and version actions default to `Show help` and `Show version` for both
+help fields. Explicit attributes and documentation comments take precedence;
+each help field is defaulted independently when unspecified.
 
 Short option names use one character; the manual API sets them with `.short('x')`.
 Short options can be combined, for example `-abc`. A value-taking option ends

@@ -6,10 +6,6 @@ use std::env;
 #[command()]
 #[allow(dead_code)]
 struct Args<'a> {
-    /// Show help for the main command
-    ///
-    /// second line of help text
-    /// third line of help text
     #[arg(short = 'h', long, action_help)]
     help: bool,
     #[arg(short = 'v', long, action_version)]
@@ -38,17 +34,25 @@ fn main() {
     let args: Vec<_> = env::args().collect();
     let parsed = Args::try_parse_from(args.iter().map(String::as_str))
         .unwrap_or_else(|err| panic!("Error parsing arguments: {}", err));
-
-    if parsed.is_action_help() {
-        Args::command().print_help_std(&mut std::io::stderr()).unwrap();
-        return;
-    }
-    //if parsed.is_action_version() {
-    //    Args::command().print_version_std(&mut std::io::stderr()).unwrap();
-    //    return;
-    //}
+    if parsed.handle_help_std(&mut std::io::stderr()).unwrap() { return; }
 
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);
     println!("{:?}", parsed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_std_handler_is_available_to_consumers() {
+        let args = Args::try_parse_from(["app", "--version"]).unwrap();
+        let mut output = Vec::new();
+        assert!(args.handle_help_std(&mut output).unwrap());
+        assert_eq!(
+            output,
+            concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+        );
+    }
 }

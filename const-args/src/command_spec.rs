@@ -70,4 +70,40 @@ impl CommandSpec {
     {
         embassy_futures::block_on(self.print_help_async(printer))
     }
+
+    /// Prints the command name and version separated by a space.
+    ///
+    /// Empty fields are omitted. A trailing newline is printed unless both fields are empty.
+    pub async fn print_version_async<Printer>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error>
+    where
+        Printer: ArgPrinter,
+    {
+        if self.name.is_empty() && self.version.is_empty() {
+            return Ok(());
+        }
+        if !self.name.is_empty() {
+            printer.command_name(self.name).await?;
+        }
+        if !self.version.is_empty() {
+            if !self.name.is_empty() {
+                printer.text(" ").await?;
+            }
+            printer.text(self.version).await?;
+        }
+        printer.newline().await
+    }
+
+    /// Prints version information synchronously.
+    pub fn print_version_blocking<Printer>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error>
+    where
+        Printer: ArgPrinter,
+    {
+        embassy_futures::block_on(self.print_version_async(printer))
+    }
 }

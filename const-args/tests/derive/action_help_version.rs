@@ -38,6 +38,206 @@ struct DefaultAction {
     help: bool,
 }
 
+#[derive(Parser)]
+#[allow(dead_code)]
+struct ActionHelpText {
+    #[arg(long, action_help)]
+    help_default: bool,
+    #[arg(long, action_version)]
+    version_default: bool,
+    #[arg(long, action = ArgAction::Help)]
+    help_explicit_action: bool,
+    #[arg(long, action = ArgAction::Version)]
+    version_explicit_action: bool,
+    #[arg(long, action_help, help = "Custom help")]
+    help_custom: bool,
+    #[arg(long, action_version, long_help = "Custom details")]
+    version_custom: bool,
+    #[arg(long, action_help, help = "", long_help = "")]
+    empty_help: bool,
+    /// Documented summary.
+    ///
+    /// Documented detail.
+    #[arg(long, action_version)]
+    documented: bool,
+    #[arg(long)]
+    ordinary: bool,
+}
+
+#[derive(Subcommand)]
+#[allow(dead_code)]
+enum ActionHelpSubcommand {
+    Run {
+        #[arg(long, action_help)]
+        help: bool,
+        #[arg(long, action_version)]
+        version: bool,
+    },
+}
+
+#[test]
+fn action_help_text_defaults_preserve_explicit_and_documented_values() {
+    struct HelpTextPrinter(alloc::vec::Vec<(&'static str, &'static str, &'static str)>);
+
+    impl const_args::ArgPrinter for HelpTextPrinter {
+        type Error = core::convert::Infallible;
+
+        async fn text(&mut self, _: &str) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn arg_spec_option(
+            &mut self,
+            spec: &ArgSpec,
+            _: usize,
+            _: usize,
+        ) -> Result<(), Self::Error> {
+            self.0.push((spec.name, spec.help, spec.long_help));
+            Ok(())
+        }
+    }
+
+    let mut printer = HelpTextPrinter(alloc::vec::Vec::new());
+    ActionHelpText::command()
+        .command_spec
+        .print_help_blocking(&mut printer)
+        .unwrap();
+    assert_eq!(
+        printer.0,
+        [
+            ("help_default", "Show help", "Show help"),
+            ("version_default", "Show version", "Show version"),
+            ("help_explicit_action", "Show help", "Show help"),
+            ("version_explicit_action", "Show version", "Show version"),
+            ("help_custom", "Custom help", "Show help"),
+            ("version_custom", "Show version", "Custom details"),
+            ("empty_help", "", ""),
+            ("documented", "Documented summary.", "Documented summary.\n\nDocumented detail."),
+            ("ordinary", "", ""),
+        ]
+    );
+
+    let mut printer = HelpTextPrinter(alloc::vec::Vec::new());
+    ActionHelpSubcommand::command_for("run")
+        .unwrap()
+        .command_spec
+        .print_help_blocking(&mut printer)
+        .unwrap();
+    assert_eq!(
+        printer.0,
+        [
+            ("help", "Show help", "Show help"),
+            ("version", "Show version", "Show version"),
+        ]
+    );
+}
+
+#[derive(Parser)]
+#[command(name = "actions", version = "1.2")]
+struct ActionOutput {
+    #[arg(long, action_help)]
+    help: bool,
+    #[arg(long, action_version)]
+    version: bool,
+}
+
+#[test]
+fn generated_embedded_handlers_print_requested_action() {
+    for (args, expected) in [
+        (&["app"][..], None),
+        (&["app", "--help"][..], Some("help")),
+        (&["app", "--version"][..], Some("version")),
+        (&["app", "--help", "--version"][..], Some("help")),
+    ] {
+        let cli = ActionOutput::try_parse_from(args.iter().copied()).unwrap();
+
+        let mut async_buffer = [0; 256];
+        let mut async_writer = &mut async_buffer[..];
+        let handled = embassy_futures::block_on(cli.handle_help_async(&mut async_writer)).unwrap();
+        let async_written = 256 - async_writer.len();
+        assert_eq!(handled, expected.is_some());
+
+        let mut blocking_buffer = [0; 256];
+        let mut blocking_writer = &mut blocking_buffer[..];
+        let handled = cli.handle_help_blocking(&mut blocking_writer).unwrap();
+        let blocking_written = 256 - blocking_writer.len();
+        assert_eq!(handled, expected.is_some());
+        assert_eq!(
+            &async_buffer[..async_written],
+            &blocking_buffer[..blocking_written]
+        );
+
+        let output = core::str::from_utf8(&async_buffer[..async_written]).unwrap();
+        match expected {
+            None => assert_eq!(output, ""),
+            Some("help") => {
+                assert!(output.starts_with("Usage: actions [OPTIONS]\n"));
+                assert!(output.contains("--help"));
+                assert!(output.contains("--version"));
+            }
+            Some("version") => assert_eq!(output, "actions 1.2\n"),
+            _ => unreachable!(),
+        }
+    }
+
+    let cli = NoActions::try_parse_from(["app"]).unwrap();
+    let mut buffer = [0; 1];
+    let mut writer = &mut buffer[..];
+    assert!(!cli.handle_help_blocking(&mut writer).unwrap());
+    assert_eq!(writer.len(), 1);
+}
+
+#[test]
+fn generated_embedded_handlers_propagate_writer_errors() {
+    let cli = ActionOutput::try_parse_from(["app", "--help"]).unwrap();
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        embassy_futures::block_on(cli.handle_help_async(&mut writer)),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+
+    let cli = ActionOutput::try_parse_from(["app", "--version"]).unwrap();
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        cli.handle_help_blocking(&mut writer),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn generated_std_handler_prints_actions_and_propagates_errors() {
+    extern crate std;
+
+    for (args, expected) in [
+        (&["app"][..], None),
+        (&["app", "--help"][..], Some("help")),
+        (&["app", "--version"][..], Some("version")),
+        (&["app", "--help", "--version"][..], Some("help")),
+    ] {
+        let cli = ActionOutput::try_parse_from(args.iter().copied()).unwrap();
+        let mut output = alloc::vec::Vec::new();
+        assert_eq!(cli.handle_help_std(&mut output).unwrap(), expected.is_some());
+        let output = core::str::from_utf8(&output).unwrap();
+        match expected {
+            None => assert_eq!(output, ""),
+            Some("help") => assert!(output.starts_with("Usage: actions [OPTIONS]\n")),
+            Some("version") => assert_eq!(output, "actions 1.2\n"),
+            _ => unreachable!(),
+        }
+    }
+
+    let cli = ActionOutput::try_parse_from(["app", "--version"]).unwrap();
+    let mut buffer = [0; 2];
+    let mut writer = std::io::Cursor::new(&mut buffer[..]);
+    assert_eq!(
+        cli.handle_help_std(&mut writer).unwrap_err().kind(),
+        std::io::ErrorKind::WriteZero
+    );
+}
+
 #[test]
 fn parser_reports_action_field_values() {
     let mut cli = Cli::try_parse_from(["app"]).unwrap();

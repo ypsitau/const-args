@@ -565,6 +565,15 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                     options.long_help = long_help;
                 }
             }
+            let default_help = match options.action {
+                Some(ArgAction::Help) => Some("Show help"),
+                Some(ArgAction::Version) => Some("Show version"),
+                _ => None,
+            };
+            if let Some(default_help) = default_help {
+                options.help.get_or_insert_with(|| default_help.to_owned());
+                options.long_help.get_or_insert_with(|| default_help.to_owned());
+            }
             None
         };
         if options.name.is_some() {
@@ -1210,6 +1219,40 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
             pub fn is_action_version(&self) -> bool {
                 false #(|| self.#version_fields)*
             }
+
+            /// Prints requested help or version information, returning whether it was handled.
+            pub async fn handle_help_async<__ConstArgsWriter: ::const_args::__private::embedded_io_async::Write>(
+                &self,
+                writer: &mut __ConstArgsWriter,
+            ) -> ::core::result::Result<bool, __ConstArgsWriter::Error> {
+                if self.is_action_help() {
+                    Self::command().print_help_async(writer).await?;
+                    Ok(true)
+                } else if self.is_action_version() {
+                    Self::command().print_version_async(writer).await?;
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+
+            /// Prints requested help or version information, returning whether it was handled.
+            pub fn handle_help_blocking<__ConstArgsWriter: ::const_args::__private::embedded_io::Write>(
+                &self,
+                writer: &mut __ConstArgsWriter,
+            ) -> ::core::result::Result<bool, __ConstArgsWriter::Error> {
+                if self.is_action_help() {
+                    Self::command().print_help_blocking(writer)?;
+                    Ok(true)
+                } else if self.is_action_version() {
+                    Self::command().print_version_blocking(writer)?;
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+
+            ::const_args::__const_args_parser_std_methods!();
 
             pub fn command() -> ::const_args::Command {
                 const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];

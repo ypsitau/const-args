@@ -40,6 +40,8 @@ fn displays_help() {
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
     assert!(stderr.contains("--help"));
     assert!(stderr.contains("Show help"));
+    assert!(stderr.contains("--version"));
+    assert!(stderr.contains("Show version"));
     assert!(stderr.contains("--value1"));
 }
 

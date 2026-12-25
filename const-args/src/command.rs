@@ -77,14 +77,6 @@ impl Default for ParseConfig {
 }
 
 //-----------------------------------------------------------------------------
-// ArgHelpEvent
-//-----------------------------------------------------------------------------
-pub enum ArgHelpEvent {
-    ShortHelp,
-    LongHelp,
-}
-
-//-----------------------------------------------------------------------------
 // Command
 //-----------------------------------------------------------------------------
 pub struct Command {
@@ -193,6 +185,31 @@ impl Command {
     ) -> Result<(), std::io::Error> {
         let mut printer = crate::ArgPrinterStd::new(writer);
         self.command_spec.print_help_blocking(&mut printer)
+    }
+
+    pub async fn print_version_async<Writer: embedded_io_async::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
+        let mut printer = crate::ArgPrinterAsync::new(writer);
+        self.command_spec.print_version_async(&mut printer).await
+    }
+
+    pub fn print_version_blocking<Writer: embedded_io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
+        let mut printer = crate::ArgPrinterBlocking::new(writer);
+        self.command_spec.print_version_blocking(&mut printer)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn print_version_std<Writer: std::io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), std::io::Error> {
+        let mut printer = crate::ArgPrinterStd::new(writer);
+        self.command_spec.print_version_blocking(&mut printer)
     }
 }
 

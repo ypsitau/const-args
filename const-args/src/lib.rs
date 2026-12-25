@@ -21,6 +21,45 @@ pub use arg_printer::*;
 mod arg_spec;
 pub use arg_spec::*;
 
+#[doc(hidden)]
+pub mod __private {
+    pub use embedded_io;
+    pub use embedded_io_async;
+
+    #[cfg(feature = "std")]
+    pub extern crate std;
+}
+
+#[cfg(feature = "std")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __const_args_parser_std_methods {
+    () => {
+        /// Prints requested help or version information, returning whether it was handled.
+        pub fn handle_help_std<__ConstArgsWriter: $crate::__private::std::io::Write>(
+            &self,
+            writer: &mut __ConstArgsWriter,
+        ) -> $crate::__private::std::io::Result<bool> {
+            if self.is_action_help() {
+                Self::command().print_help_std(writer)?;
+                Ok(true)
+            } else if self.is_action_version() {
+                Self::command().print_version_std(writer)?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+    };
+}
+
+#[cfg(not(feature = "std"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __const_args_parser_std_methods {
+    () => {};
+}
+
 /// A fixed set of case-sensitive argument values.
 ///
 /// With the `derive` feature, other named field types must implement this trait:
