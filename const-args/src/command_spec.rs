@@ -1,10 +1,47 @@
 use crate::{ArgPrinter, ArgSpec};
 
 //-----------------------------------------------------------------------------
+// SubCommandSpec
+//-----------------------------------------------------------------------------
+pub struct SubCommandSpec {
+    pub(crate) arg_specs: &'static [ArgSpec],
+    pub(crate) name: &'static str,
+    pub(crate) about: &'static str,
+    pub(crate) long_about: &'static str,
+}
+
+impl SubCommandSpec {
+    pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
+        Self {
+            arg_specs,
+            name: "",
+            about: "",
+            long_about: "",
+        }
+    }
+
+    pub const fn name(mut self, name: &'static str) -> Self {
+        self.name = name;
+        self
+    }
+
+    pub const fn about(mut self, about: &'static str) -> Self {
+        self.about = about;
+        self
+    }
+
+    pub const fn long_about(mut self, long_about: &'static str) -> Self {
+        self.long_about = long_about;
+        self
+    }
+}
+
+//-----------------------------------------------------------------------------
 // CommandSpec
 //-----------------------------------------------------------------------------
 pub struct CommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
+    pub(crate) subcommand_specs: &'static [SubCommandSpec],
     pub(crate) name: &'static str,
     pub(crate) version: &'static str,
     pub(crate) author: &'static str,
@@ -16,12 +53,18 @@ impl CommandSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
         Self {
             arg_specs,
+            subcommand_specs: &[],
             name: "",
             version: "",
             author: "",
             about: "",
             long_about: "",
         }
+    }
+
+    pub const fn subcommand_specs(mut self, subcommand_specs: &'static [SubCommandSpec]) -> Self {
+        self.subcommand_specs = subcommand_specs;
+        self
     }
 
     pub const fn name(mut self, name: &'static str) -> Self {
