@@ -231,41 +231,48 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         .get_ident()
                         .or_else(|| path.segments.last().map(|segment| &segment.ident))
                     else {
-                        return Err(meta.error("action must be an ArgAction variant"));
+                        return Err(meta.error("action must be an action name or ArgAction variant"));
                     };
-                    opts.action = Some(match ident.to_string().as_str() {
-                        "Set" => ArgAction::Set,
-                        "SetTrue" => ArgAction::SetTrue,
-                        "SetFalse" => ArgAction::SetFalse,
-                        "Count" => ArgAction::Count,
-                        "Help" => ArgAction::Help,
-                        "Version" => ArgAction::Version,
+                    let (action, action_path) = match ident.to_string().as_str() {
+                        "Set" => (ArgAction::Set, path),
+                        "set" => (
+                            ArgAction::Set,
+                            syn::parse_quote!(::const_args::ArgAction::Set),
+                        ),
+                        "SetTrue" => (ArgAction::SetTrue, path),
+                        "set_true" => (
+                            ArgAction::SetTrue,
+                            syn::parse_quote!(::const_args::ArgAction::SetTrue),
+                        ),
+                        "SetFalse" => (ArgAction::SetFalse, path),
+                        "set_false" => (
+                            ArgAction::SetFalse,
+                            syn::parse_quote!(::const_args::ArgAction::SetFalse),
+                        ),
+                        "Count" => (ArgAction::Count, path),
+                        "count" => (
+                            ArgAction::Count,
+                            syn::parse_quote!(::const_args::ArgAction::Count),
+                        ),
+                        "Help" => (ArgAction::Help, path),
+                        "help" => (
+                            ArgAction::Help,
+                            syn::parse_quote!(::const_args::ArgAction::Help),
+                        ),
+                        "Version" => (ArgAction::Version, path),
+                        "version" => (
+                            ArgAction::Version,
+                            syn::parse_quote!(::const_args::ArgAction::Version),
+                        ),
                         _ => {
                             return Err(syn::Error::new_spanned(
                                 path,
-                                "unsupported ArgAction variant",
+                                "unsupported action; expected set, set_true, set_false, count, help, or version",
                             ));
                         }
-                    });
-                    opts.action_path = Some(path);
-                } else if meta.path.is_ident("action_help") {
-                    if opts.action.is_some() {
-                        return Err(meta.error("duplicate action"));
-                    }
-                    if meta.input.peek(syn::Token![=]) {
-                        return Err(meta.error("action_help does not take a value"));
-                    }
-                    opts.action = Some(ArgAction::Help);
-                    opts.action_path = Some(syn::parse_quote!(::const_args::ArgAction::Help));
-                } else if meta.path.is_ident("action_version") {
-                    if opts.action.is_some() {
-                        return Err(meta.error("duplicate action"));
-                    }
-                    if meta.input.peek(syn::Token![=]) {
-                        return Err(meta.error("action_version does not take a value"));
-                    }
-                    opts.action = Some(ArgAction::Version);
-                    opts.action_path = Some(syn::parse_quote!(::const_args::ArgAction::Version));
+                    };
+                    opts.action = Some(action);
+                    opts.action_path = Some(action_path);
                 } else if meta.path.is_ident("help") {
                     if opts.help.is_some() {
                         return Err(meta.error("duplicate help"));
@@ -1177,6 +1184,22 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     validate_lifetimes(&data.fields, &lt, has_lifetime)?;
     let method_lt = if has_lifetime { quote!() } else { quote!(#lt,) };
     let fields = fields_info(&data.fields)?;
+    let subcommand_action = fields
+        .iter()
+        .find(|field| field.options.subcommand)
+        .map(|field| {
+            let ident = field.ident;
+            if field.optional {
+                quote! {
+                    self.#ident.as_ref().and_then(|__const_args_subcommand| {
+                        __const_args_subcommand.__const_args_subcommand_action()
+                    })
+                }
+            } else {
+                quote!(self.#ident.__const_args_subcommand_action())
+            }
+        })
+        .unwrap_or_else(|| quote!(None));
     let help_fields: Vec<_> = fields
         .iter()
         .filter(|field| field.options.action == Some(ArgAction::Help))
@@ -1220,6 +1243,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
                 false #(|| self.#version_fields)*
             }
 
+            #[doc(hidden)]
+            pub fn __const_args_subcommand_action(
+                &self,
+            ) -> ::core::option::Option<(::const_args::Command, bool)> {
+                #subcommand_action
+            }
+
             /// Prints requested help or version information, returning whether it was handled.
             pub async fn handle_help_async<__ConstArgsWriter: ::const_args::__private::embedded_io_async::Write>(
                 &self,
@@ -1230,6 +1260,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
                     Ok(true)
                 } else if self.is_action_version() {
                     Self::command().print_version_async(writer).await?;
+                    Ok(true)
+                } else if let Some((command, is_help)) = self.__const_args_subcommand_action() {
+                    if is_help {
+                        command.print_help_async(writer).await?;
+                    } else {
+                        command.print_version_async(writer).await?;
+                    }
                     Ok(true)
                 } else {
                     Ok(false)
@@ -1246,6 +1283,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
                     Ok(true)
                 } else if self.is_action_version() {
                     Self::command().print_version_blocking(writer)?;
+                    Ok(true)
+                } else if let Some((command, is_help)) = self.__const_args_subcommand_action() {
+                    if is_help {
+                        command.print_help_blocking(writer)?;
+                    } else {
+                        command.print_version_blocking(writer)?;
+                    }
                     Ok(true)
                 } else {
                     Ok(false)
@@ -1378,6 +1422,8 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut borrowed = Vec::new();
     let mut owned = Vec::new();
     let mut commands = Vec::new();
+    let mut commands_for_self = Vec::new();
+    let mut subcommand_action_arms = Vec::new();
     let mut help_arms = Vec::new();
     let mut version_arms = Vec::new();
     let mut can_own = !has_lifetime;
@@ -1427,8 +1473,38 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
             Ok(::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command()))
         }));
+        let command_pattern = match &variant.fields {
+            Fields::Unit => quote!(Self::#variant_ident),
+            Fields::Named(_) => quote!(Self::#variant_ident { .. }),
+            Fields::Unnamed(_) => unreachable!(),
+        };
+        commands_for_self.push(quote!(#command_pattern => {
+            const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+            const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
+            ::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command())
+        }));
         borrowed.push(quote!(#index => { #parse }));
         let fields = fields_info(&variant.fields)?;
+        if let Some(field) = fields.iter().find(|field| field.options.subcommand) {
+            let field_ident = field.ident;
+            let nested_action = if field.optional {
+                quote!(#field_ident.as_ref().and_then(|__const_args_subcommand| {
+                    __const_args_subcommand.__const_args_subcommand_action()
+                }))
+            } else {
+                quote!(#field_ident.__const_args_subcommand_action())
+            };
+            subcommand_action_arms.push(quote!(
+                Self::#variant_ident { #field_ident, .. } => #nested_action
+            ));
+        } else {
+            let pattern = match &variant.fields {
+                Fields::Unit => quote!(Self::#variant_ident),
+                Fields::Named(_) => quote!(Self::#variant_ident { .. }),
+                Fields::Unnamed(_) => unreachable!(),
+            };
+            subcommand_action_arms.push(quote!(#pattern => None));
+        }
         for (action, arms) in [
             (ArgAction::Help, &mut help_arms),
             (ArgAction::Version, &mut version_arms),
@@ -1489,6 +1565,17 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     } else {
         quote!(match self { #(#version_arms,)* })
     };
+    let subcommand_action_body = quote! {
+        if self.is_action_help() {
+            Some((self.__const_args_command(), true))
+        } else if self.is_action_version() {
+            Some((self.__const_args_command(), false))
+        } else {
+            match self {
+                #(#subcommand_action_arms,)*
+            }
+        }
+    };
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
@@ -1505,6 +1592,20 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
                     #(#commands,)*
                     _ => Err(::const_args::ArgError::UnknownSubcommand),
                 }
+            }
+
+            #[doc(hidden)]
+            pub fn __const_args_command(&self) -> ::const_args::Command {
+                match self {
+                    #(#commands_for_self,)*
+                }
+            }
+
+            #[doc(hidden)]
+            pub fn __const_args_subcommand_action(
+                &self,
+            ) -> ::core::option::Option<(::const_args::Command, bool)> {
+                #subcommand_action_body
             }
 
             #[doc(hidden)]
@@ -1684,16 +1785,16 @@ mod tests {
             "struct Args { value: Option<bool> }",
             "struct Args { value: &'static str }",
             "struct Args { #[arg(action = \"append\")] value: String }",
+            "struct Args { #[arg(action = unknown)] value: bool }",
             "struct Args { #[arg(action = ArgAction::SetFalse)] value: String }",
             "struct Args { #[arg(action = ArgAction::Help)] help: u8 }",
             "struct Args { #[arg(action = ArgAction::Version)] version: Option<bool> }",
-            "struct Args { #[arg(action_help)] help: u8 }",
-            "struct Args { #[arg(action_version)] version: Option<bool> }",
+            "struct Args { #[arg(action_help)] help: bool }",
+            "struct Args { #[arg(action_version)] version: bool }",
             "struct Args { #[arg(action_help, action_version)] value: bool }",
             "struct Args { #[arg(action = ArgAction::Help, action_help)] value: bool }",
             "struct Args { #[arg(action_help, action = ArgAction::Help)] value: bool }",
             "struct Args { #[arg(action_help)] #[arg(action_help)] value: bool }",
-            "struct Args { #[arg(action_help = true)] value: bool }",
             "struct Args { #[arg(action-help)] value: bool }",
             "struct Args { #[arg(action-version)] value: bool }",
             "struct Args { #[arg(action-other)] value: bool }",
@@ -1707,16 +1808,34 @@ mod tests {
     }
 
     #[test]
-    fn action_shorthands_set_the_corresponding_spec_actions() {
+    fn action_values_set_the_corresponding_spec_actions() {
         let input: DeriveInput = syn::parse_quote! {
             struct Args {
-                #[arg(action_help)]
+                #[arg(action = set)]
+                set: String,
+                #[arg(action = set_true)]
+                set_true: bool,
+                #[arg(action = set_false)]
+                set_false: bool,
+                #[arg(action = count)]
+                count: u8,
+                #[arg(action = help)]
                 help: bool,
-                #[arg(action_version)]
+                #[arg(action = version)]
                 version: bool,
             }
         };
         let expanded = expand_parser(&input).unwrap().to_string();
+        assert!(expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Set)).to_string()));
+        assert!(
+            expanded.contains(&quote!(.arg_action(::const_args::ArgAction::SetTrue)).to_string())
+        );
+        assert!(
+            expanded.contains(&quote!(.arg_action(::const_args::ArgAction::SetFalse)).to_string())
+        );
+        assert!(
+            expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Count)).to_string())
+        );
         assert!(expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Help)).to_string()));
         assert!(
             expanded.contains(&quote!(.arg_action(::const_args::ArgAction::Version)).to_string())

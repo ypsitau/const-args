@@ -46,6 +46,13 @@ macro_rules! __const_args_parser_std_methods {
             } else if self.is_action_version() {
                 Self::command().print_version_std(writer)?;
                 Ok(true)
+            } else if let Some((command, is_help)) = self.__const_args_subcommand_action() {
+                if is_help {
+                    command.print_help_std(writer)?;
+                } else {
+                    command.print_version_std(writer)?;
+                }
+                Ok(true)
             } else {
                 Ok(false)
             }

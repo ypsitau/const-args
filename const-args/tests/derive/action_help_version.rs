@@ -41,24 +41,24 @@ struct DefaultAction {
 #[derive(Parser)]
 #[allow(dead_code)]
 struct ActionHelpText {
-    #[arg(long, action_help)]
+    #[arg(long, action = help)]
     help_default: bool,
-    #[arg(long, action_version)]
+    #[arg(long, action = version)]
     version_default: bool,
     #[arg(long, action = ArgAction::Help)]
     help_explicit_action: bool,
     #[arg(long, action = ArgAction::Version)]
     version_explicit_action: bool,
-    #[arg(long, action_help, help = "Custom help")]
+    #[arg(long, action = help, help = "Custom help")]
     help_custom: bool,
-    #[arg(long, action_version, long_help = "Custom details")]
+    #[arg(long, action = version, long_help = "Custom details")]
     version_custom: bool,
-    #[arg(long, action_help, help = "", long_help = "")]
+    #[arg(long, action = help, help = "", long_help = "")]
     empty_help: bool,
     /// Documented summary.
     ///
     /// Documented detail.
-    #[arg(long, action_version)]
+    #[arg(long, action = version)]
     documented: bool,
     #[arg(long)]
     ordinary: bool,
@@ -68,9 +68,9 @@ struct ActionHelpText {
 #[allow(dead_code)]
 enum ActionHelpSubcommand {
     Run {
-        #[arg(long, action_help)]
+        #[arg(long, action = help)]
         help: bool,
-        #[arg(long, action_version)]
+        #[arg(long, action = version)]
         version: bool,
     },
 }
@@ -135,9 +135,9 @@ fn action_help_text_defaults_preserve_explicit_and_documented_values() {
 #[derive(Parser)]
 #[command(name = "actions", version = "1.2")]
 struct ActionOutput {
-    #[arg(long, action_help)]
+    #[arg(long, action = help)]
     help: bool,
-    #[arg(long, action_version)]
+    #[arg(long, action = version)]
     version: bool,
 }
 
@@ -204,6 +204,49 @@ fn generated_embedded_handlers_propagate_writer_errors() {
         cli.handle_help_blocking(&mut writer),
         Err(embedded_io::SliceWriteError::Full)
     ));
+
+    let cli = Cli::try_parse_from(["app", "run", "--help"]).unwrap();
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        embassy_futures::block_on(cli.handle_help_async(&mut writer)),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+
+    let mut buffer = [0; 2];
+    let mut writer = &mut buffer[..];
+    assert!(matches!(
+        cli.handle_help_blocking(&mut writer),
+        Err(embedded_io::SliceWriteError::Full)
+    ));
+}
+
+#[test]
+fn generated_embedded_handlers_print_selected_subcommand_help() {
+    let cli = Cli::try_parse_from(["app", "run", "--extra-help"]).unwrap();
+    assert!(!cli.is_action_help());
+
+    let mut async_buffer = [0; 256];
+    let mut async_writer = &mut async_buffer[..];
+    assert!(embassy_futures::block_on(cli.handle_help_async(&mut async_writer)).unwrap());
+    let async_written = 256 - async_writer.len();
+
+    let mut blocking_buffer = [0; 256];
+    let mut blocking_writer = &mut blocking_buffer[..];
+    assert!(cli.handle_help_blocking(&mut blocking_writer).unwrap());
+    let blocking_written = 256 - blocking_writer.len();
+
+    assert_eq!(
+        &async_buffer[..async_written],
+        &blocking_buffer[..blocking_written]
+    );
+    let output = core::str::from_utf8(&async_buffer[..async_written]).unwrap();
+    assert!(output.contains("--extra-help"));
+    assert!(output.contains("--version"));
+
+    let cli = Cli::try_parse_from(["app", "list"]).unwrap();
+    let mut writer = &mut [0; 1][..];
+    assert!(!cli.handle_help_blocking(&mut writer).unwrap());
 }
 
 #[cfg(feature = "std")]
@@ -290,14 +333,14 @@ fn help_and_version_are_flag_specs() {
     assert!(ArgSpec::opt_flag("version").arg_action(ArgAction::Version).is_opt_flag());
 }
 
-mod shorthand {
+mod action_values {
     use const_args::{Parser, Subcommand};
 
     #[derive(Parser)]
     struct Cli {
-        #[arg(short = 'h', action_help)]
+        #[arg(short = 'h', action = help)]
         help: bool,
-        #[arg(long, action_version)]
+        #[arg(long, action = version)]
         version: bool,
         #[command(subcommand)]
         command: Option<Command>,
@@ -306,15 +349,15 @@ mod shorthand {
     #[derive(Subcommand)]
     enum Command {
         Run {
-            #[arg(long, action_help)]
+            #[arg(long, action = help)]
             help: bool,
-            #[arg(long, action_version)]
+            #[arg(long, action = version)]
             version: bool,
         },
     }
 
     #[test]
-    fn shorthand_actions_work_without_importing_arg_action() {
+    fn action_values_work_without_importing_arg_action() {
         let empty = Cli::try_parse_from(["app"]).unwrap();
         assert!(!empty.is_action_help());
         assert!(!empty.is_action_version());

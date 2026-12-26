@@ -6,9 +6,9 @@ use std::env;
 #[command()]
 #[allow(dead_code)]
 struct Args<'a> {
-    #[arg(short = 'h', long, action_help)]
+    #[arg(short = 'h', long, action = help)]
     help: bool,
-    #[arg(short = 'v', long, action_version)]
+    #[arg(short = 'v', long, action = version)]
     version: bool,
     /// Flag 1
     #[arg(short = 'f', long)]

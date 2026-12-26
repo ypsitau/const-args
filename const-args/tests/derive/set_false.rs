@@ -1,14 +1,14 @@
-use const_args::{ArgAction, Parser};
+use const_args::Parser;
 
 #[derive(Debug, PartialEq, Parser)]
 struct Switch {
-    #[arg(long, action = ArgAction::SetFalse)]
+    #[arg(long, action = set_false)]
     enabled: bool,
-    #[arg(long, action = ArgAction::SetTrue)]
+    #[arg(long, action = set_true)]
     verbose: bool,
-    #[arg(long, action = ArgAction::Set)]
+    #[arg(long, action = set)]
     explicit: Option<bool>,
-    #[arg(long, action = ArgAction::Count)]
+    #[arg(long, action = count)]
     count: u8,
 }
 

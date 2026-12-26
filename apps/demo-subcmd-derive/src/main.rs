@@ -5,7 +5,7 @@ use std::env;
 #[allow(dead_code)]
 struct Args<'a> {
     /// Show help for the main command
-    #[arg(short, long, action_help)]
+    #[arg(short, long, action = help)]
     help: bool,
     /// Flag 1
     #[arg(short, long)]
@@ -29,7 +29,7 @@ struct Args<'a> {
 enum Subcmd<'a> {
     Add {
         /// Show help for the add subcommand
-        #[arg(short = 'h', long, action_help)]
+        #[arg(short = 'h', long, action = help)]
         help: bool,
         /// Flag 1 for the add subcommand
         #[arg(short = 'f', long)]
@@ -46,7 +46,7 @@ enum Subcmd<'a> {
     },
     Remove {
         /// Show help for the remove subcommand
-        #[arg(short = 'h', long, action_help)]
+        #[arg(short = 'h', long, action = help)]
         help: bool,
         /// Flag 1 for the remove subcommand
         #[arg(short = 'f', long)]
@@ -71,41 +71,6 @@ fn main() {
     if parsed.handle_help_std(&mut std::io::stderr()).unwrap() {
         return;
     }
-
-    match &parsed.subcmd {
-        Some(Subcmd::Add { help, aflag1: _, aflag2: _, avalue1: _, avalue2: _ }) => {
-            if *help {
-                Subcmd::command_for("add")
-                    .expect("known subcommand")
-                    .print_help_std(&mut std::io::stderr())
-                    .unwrap();
-                return;
-            }
-        }
-        Some(Subcmd::Remove { help, rflag1: _, rflag2: _, rvalue1: _, rvalue2: _  }) => {
-            if *help {
-                Subcmd::command_for("remove")
-                    .expect("known subcommand")
-                    .print_help_std(&mut std::io::stderr())
-                    .unwrap();
-                return;
-            }
-        }
-        _ => {}
-    }
-
-    //let subcommand_help = match &parsed.subcmd {
-    //    Some(Subcmd::Add { help: true, .. }) => Some("add"),
-    //    Some(Subcmd::Remove { help: true, .. }) => Some("remove"),
-    //    _ => None,
-    //};
-    //if let Some(name) = subcommand_help {
-    //    Subcmd::command_for(name)
-    //        .expect("known subcommand")
-    //        .print_help_std(&mut std::io::stderr())
-    //        .unwrap();
-    //    return;
-    //}
 
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);

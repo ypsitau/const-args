@@ -16,7 +16,11 @@ enum Outer<'a> {
 
 #[derive(Debug, PartialEq, Subcommand)]
 enum Inner<'a> {
-    Child { value: &'a str },
+    Child {
+        #[arg(long, action = help)]
+        help: bool,
+        value: &'a str,
+    },
 }
 
 #[test]
@@ -25,8 +29,24 @@ fn nested_subcommands() {
         Nested::try_parse_from(["app", "parent", "child", "value"]).unwrap(),
         Nested {
             command: Outer::Parent {
-                command: Inner::Child { value: "value" }
+                command: Inner::Child {
+                    help: false,
+                    value: "value"
+                }
             }
         },
     );
+}
+
+#[test]
+fn nested_subcommand_help_is_handled_by_parser() {
+    let nested = Nested::try_parse_from(["app", "parent", "child", "--help", "value"]).unwrap();
+    let mut buffer = [0; 256];
+    let mut writer = &mut buffer[..];
+    assert!(nested.handle_help_blocking(&mut writer).unwrap());
+
+    let written = 256 - writer.len();
+    let output = core::str::from_utf8(&buffer[..written]).unwrap();
+    assert!(output.contains("--help"));
+    assert!(output.contains("VALUE"));
 }

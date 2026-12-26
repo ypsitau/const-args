@@ -187,14 +187,12 @@ supports:
 | `short = 'x'` | Set the short option explicitly. |
 | `long` | Use the kebab-case field name as the long option. |
 | `long = "name"` | Set the long option explicitly. |
-| `action = ArgAction::Set` | Parse the option as a value-taking argument. |
-| `action = ArgAction::SetTrue` | Set a `bool` field to `true` when present; defaults to `false`. |
-| `action = ArgAction::SetFalse` | Set a `bool` field to `false` when present; defaults to `true`. |
-| `action = ArgAction::Count` | Count occurrences in an integer field. |
-| `action = ArgAction::Help` | Mark a `bool` flag as a help request. |
-| `action = ArgAction::Version` | Mark a `bool` flag as a version request. |
-| `action_help` | Shorthand for `action = ArgAction::Help`. |
-| `action_version` | Shorthand for `action = ArgAction::Version`. |
+| `action = set` | Parse the option as a value-taking argument. |
+| `action = set_true` | Set a `bool` field to `true` when present; defaults to `false`. |
+| `action = set_false` | Set a `bool` field to `false` when present; defaults to `true`. |
+| `action = count` | Count occurrences in an integer field. |
+| `action = help` | Mark a `bool` flag as a help request. |
+| `action = version` | Mark a `bool` flag as a version request. |
 | `help = "..."` | Set the short help text. |
 | `long_help = "..."` | Set the long help text in the specification. |
 | `value_name = "..."` | Set the value placeholder shown for an option or positional argument. |
@@ -222,8 +220,10 @@ The default help printer displays `help`, not field `long_help`.
 The `Parser` and `Subcommand` derives generate `is_action_help()` and
 `is_action_version()` methods. Each returns the OR of the corresponding
 action fields on the current struct or enum variant, or `false` if none
-exist. Subcommand fields are queried on the subcommand itself. These actions
-set flags like `SetTrue`; they do not automatically print or stop parsing.
+exist. Subcommand fields are queried on the subcommand itself. The generated
+`handle_help_async`, `handle_help_blocking`, and `handle_help_std` methods
+print the requested help or version for the parser or its selected subcommand;
+they return whether an action was handled.
 
 Typed defaults make positional arguments optional and also work with flags,
 `ValueEnum` fields, and argument fields in subcommand variants. For an
