@@ -141,6 +141,44 @@ struct ActionOutput {
     version: bool,
 }
 
+#[derive(Parser)]
+#[allow(dead_code)]
+struct CommandSpecRoot {
+    #[command(subcommand)]
+    command: Option<CommandSpecCommand>,
+}
+
+#[derive(Subcommand)]
+#[allow(dead_code)]
+enum CommandSpecCommand {
+    /// Run it.
+    ///
+    /// Run details.
+    #[command(name = "execute")]
+    Run {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List files.
+    List,
+}
+
+#[test]
+fn parser_command_spec_stores_sub_command_specs() {
+    let specs = CommandSpecRoot::command()
+        .command_spec
+        .get_sub_command_specs();
+    assert_eq!(specs.len(), 2);
+    assert_eq!(specs[0].get_name(), "execute");
+    assert_eq!(specs[0].get_about(), "Run it.");
+    assert_eq!(specs[0].get_long_about(), "Run it.\n\nRun details.");
+    assert_eq!(specs[0].arg_specs().len(), 1);
+    assert_eq!(specs[0].arg_specs()[0].name, "dry_run");
+    assert_eq!(specs[1].get_name(), "list");
+    assert_eq!(specs[1].get_about(), "List files.");
+    assert!(specs[1].arg_specs().is_empty());
+}
+
 #[test]
 fn generated_embedded_handlers_print_requested_action() {
     for (args, expected) in [

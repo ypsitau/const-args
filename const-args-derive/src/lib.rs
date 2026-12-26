@@ -1231,10 +1231,21 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
         quote!()
     };
     let ident = &input.ident;
-    let parser_spec = parser_spec(quote!(SPECS), &command_options);
+    let mut parser_spec = parser_spec(quote!(Self::__CONST_ARGS_SPECS), &command_options);
+    if let Some(field) = fields.iter().find(|field| field.options.subcommand) {
+        let subcommand_type = field.inner;
+        parser_spec = quote!(
+            #parser_spec.sub_command_specs(
+                <#subcommand_type>::__const_args_sub_command_specs()
+            )
+        );
+    }
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
+            const __CONST_ARGS_SPECS: &'static [::const_args::ArgSpec] = &[#(#specs),*];
+            const __CONST_ARGS_PARSER_SPEC: ::const_args::CommandSpec = #parser_spec;
+
             pub fn is_action_help(&self) -> bool {
                 false #(|| self.#help_fields)*
             }
@@ -1299,9 +1310,10 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
             ::const_args::__const_args_parser_std_methods!();
 
             pub fn command() -> ::const_args::Command {
-                const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-                const PARSER_SPEC: ::const_args::CommandSpec = #parser_spec;
-                ::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new())
+                ::const_args::Command::new(
+                    &Self::__CONST_ARGS_PARSER_SPEC,
+                    ::const_args::ParseConfig::new(),
+                )
             }
 
             pub fn try_parse_from<#method_lt __ConstArgsIter>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
@@ -1423,6 +1435,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut owned = Vec::new();
     let mut commands = Vec::new();
     let mut commands_for_self = Vec::new();
+    let mut sub_command_specs = Vec::new();
     let mut subcommand_action_arms = Vec::new();
     let mut help_arms = Vec::new();
     let mut version_arms = Vec::new();
@@ -1468,6 +1481,19 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             true,
             &CommandOptions::default(),
         )?;
+        let fields = fields_info(&variant.fields)?;
+        let mut sub_command_spec =
+            quote!(::const_args::SubCommandSpec::new(SPECS).name(#name));
+        if let Some((about, long_about)) = doc_comment(&variant.attrs) {
+            sub_command_spec = quote!(#sub_command_spec.about(#about));
+            if let Some(long_about) = long_about {
+                sub_command_spec = quote!(#sub_command_spec.long_about(#long_about));
+            }
+        }
+        sub_command_specs.push(quote!({
+            const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+            #sub_command_spec
+        }));
         commands.push(quote!(#name => {
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
             const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
@@ -1484,7 +1510,6 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             ::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command())
         }));
         borrowed.push(quote!(#index => { #parse }));
-        let fields = fields_info(&variant.fields)?;
         if let Some(field) = fields.iter().find(|field| field.options.subcommand) {
             let field_ident = field.ident;
             let nested_action = if field.optional {
@@ -1592,6 +1617,15 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
                     #(#commands,)*
                     _ => Err(::const_args::ArgError::UnknownSubcommand),
                 }
+            }
+
+            #[doc(hidden)]
+            pub const fn __const_args_sub_command_specs(
+            ) -> &'static [::const_args::SubCommandSpec] {
+                const SUB_COMMAND_SPECS: &[::const_args::SubCommandSpec] = &[
+                    #(#sub_command_specs,)*
+                ];
+                SUB_COMMAND_SPECS
             }
 
             #[doc(hidden)]
@@ -1750,7 +1784,7 @@ mod tests {
     }
 
     #[test]
-    fn subcommand_specs_do_not_inherit_cargo_metadata() {
+    fn sub_command_specs_do_not_inherit_cargo_metadata() {
         let input: DeriveInput = syn::parse_quote!(
             enum Commands {
                 Add { flag: bool },

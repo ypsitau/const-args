@@ -34,6 +34,22 @@ impl SubCommandSpec {
         self.long_about = long_about;
         self
     }
+
+    pub const fn arg_specs(&self) -> &'static [ArgSpec] {
+        self.arg_specs
+    }
+
+    pub const fn get_name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn get_about(&self) -> &'static str {
+        self.about
+    }
+
+    pub const fn get_long_about(&self) -> &'static str {
+        self.long_about
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -41,7 +57,7 @@ impl SubCommandSpec {
 //-----------------------------------------------------------------------------
 pub struct CommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
-    pub(crate) subcommand_specs: &'static [SubCommandSpec],
+    pub(crate) sub_command_specs: &'static [SubCommandSpec],
     pub(crate) name: &'static str,
     pub(crate) version: &'static str,
     pub(crate) author: &'static str,
@@ -53,7 +69,7 @@ impl CommandSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
         Self {
             arg_specs,
-            subcommand_specs: &[],
+            sub_command_specs: &[],
             name: "",
             version: "",
             author: "",
@@ -62,9 +78,16 @@ impl CommandSpec {
         }
     }
 
-    pub const fn subcommand_specs(mut self, subcommand_specs: &'static [SubCommandSpec]) -> Self {
-        self.subcommand_specs = subcommand_specs;
+    pub const fn sub_command_specs(
+        mut self,
+        sub_command_specs: &'static [SubCommandSpec],
+    ) -> Self {
+        self.sub_command_specs = sub_command_specs;
         self
+    }
+
+    pub const fn get_sub_command_specs(&self) -> &'static [SubCommandSpec] {
+        self.sub_command_specs
     }
 
     pub const fn name(mut self, name: &'static str) -> Self {
