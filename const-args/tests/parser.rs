@@ -4,7 +4,9 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-use const_args::{Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig};
+use const_args::{
+    Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig, SubCommandSpec,
+};
 
 #[test]
 fn test_parse() {
@@ -525,6 +527,29 @@ fn print_help_blocking_writes_to_embedded_writer() {
         command.print_help_blocking(&mut writer),
         Err(embedded_io::SliceWriteError::Full)
     ));
+}
+
+#[test]
+fn print_help_lists_sub_commands_with_aligned_descriptions() {
+    const SUB_COMMAND_SPECS: &[SubCommandSpec] = &[
+        SubCommandSpec::new(&[]).name("run").about("Run the command"),
+        SubCommandSpec::new(&[])
+            .name("inspect")
+            .long_about("Inspect details"),
+    ];
+    const COMMAND_SPEC: CommandSpec =
+        CommandSpec::new(&[]).sub_command_specs(SUB_COMMAND_SPECS);
+    let mut buffer = [0; 128];
+    let mut writer = &mut buffer[..];
+    let mut printer = const_args::ArgPrinterAsync::new(&mut writer);
+
+    embassy_futures::block_on(COMMAND_SPEC.print_help_async(&mut printer)).unwrap();
+
+    let written = 128 - writer.len();
+    assert_eq!(
+        &buffer[..written],
+        b"Commands:\n  run      Run the command\n  inspect  Inspect details\n"
+    );
 }
 
 #[cfg(feature = "std")]

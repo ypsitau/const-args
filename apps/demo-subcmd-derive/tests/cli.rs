@@ -62,9 +62,10 @@ fn displays_subcommand_argument_in_top_level_help() {
     assert!(output.status.success());
     let stderr = std::str::from_utf8(&output.stderr).unwrap();
     assert!(
-        stderr.contains("Arguments:\n  SUBCMD  Subcommand to execute"),
+        stderr.contains("Arguments:\n  SUBCMD  Sub command to execute"),
         "{stderr}"
     );
+    assert!(stderr.contains("Commands:\n  add\n  remove\n"), "{stderr}");
 }
 
 #[test]

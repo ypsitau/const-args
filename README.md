@@ -170,7 +170,9 @@ must be string literals.
 
 These are stored in the generated specification. The default help printer uses
 `long_about` when present, otherwise `about`, and includes the command name in
-usage. It does not display the author or version.
+usage. It displays direct subcommands in a `Commands` section, using their
+`about` text or `long_about` when `about` is empty. It does not display the
+author or version.
 `CommandSpec::print_version_async` and `print_version_blocking` print the
 command name and version separated by a space, followed by a newline. Empty
 fields are omitted; if both are empty, nothing is printed.

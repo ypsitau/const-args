@@ -125,6 +125,7 @@ impl CommandSpec {
         printer.about(&self, &mut proceeded).await?;
         printer.usage(&self, &mut proceeded).await?;
         printer.arguments(&self, &mut proceeded).await?;
+        printer.sub_commands(&self, &mut proceeded).await?;
         printer.options(&self, &mut proceeded).await?;
         Ok(())
     }

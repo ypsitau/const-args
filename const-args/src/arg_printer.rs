@@ -164,6 +164,45 @@ pub trait ArgPrinter {
         }
     }
 
+    fn sub_commands(
+        &mut self,
+        command_spec: &CommandSpec,
+        proceeded: &mut bool,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
+        async move {
+            let sub_command_specs = command_spec.get_sub_command_specs();
+            if sub_command_specs.is_empty() {
+                return Ok(());
+            }
+            if *proceeded {
+                self.newline().await?;
+            }
+            self.heading("Commands").await?;
+            let max_name_len = sub_command_specs
+                .iter()
+                .map(|sub_command_spec| sub_command_spec.get_name().len())
+                .max()
+                .unwrap_or(0);
+            for sub_command_spec in sub_command_specs {
+                self.begin_entry().await?;
+                let name = sub_command_spec.get_name();
+                self.text(name).await?;
+                let about = if sub_command_spec.get_about().is_empty() {
+                    sub_command_spec.get_long_about()
+                } else {
+                    sub_command_spec.get_about()
+                };
+                if !about.is_empty() {
+                    self.padding(max_name_len - name.len() + 2).await?;
+                    self.text(about).await?;
+                }
+                self.end_entry().await?;
+            }
+            *proceeded = true;
+            Ok(())
+        }
+    }
+
     fn text(&mut self, text: &str) -> impl Future<Output = Result<(), Self::Error>>;
 
     fn newline(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
