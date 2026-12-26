@@ -65,7 +65,10 @@ fn displays_subcommand_argument_in_top_level_help() {
         stderr.contains("Arguments:\n  SUBCMD  Sub command to execute"),
         "{stderr}"
     );
-    assert!(stderr.contains("Commands:\n  add\n  remove\n"), "{stderr}");
+    assert!(
+        stderr.contains("Commands:\n  add     Add subcommand\n  remove  Remove subcommand\n"),
+        "{stderr}"
+    );
 }
 
 #[test]

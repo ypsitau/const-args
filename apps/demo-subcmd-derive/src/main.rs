@@ -19,7 +19,7 @@ struct Args<'a> {
     /// Value 2
     #[arg(short = 'w', long)]
     value2: Option<&'a str>,
-    /// Sub command to execute
+    /// Subcommand to execute
     #[command(subcommand)]
     subcmd: Option<Subcmd<'a>>,
 }
@@ -27,6 +27,7 @@ struct Args<'a> {
 #[derive(Debug, Subcommand)]
 #[allow(dead_code)]
 enum Subcmd<'a> {
+    /// Add subcommand
     Add {
         /// Show help for the add subcommand
         #[arg(short = 'h', long, action = help)]
@@ -44,6 +45,7 @@ enum Subcmd<'a> {
         #[arg(short = 'w', long)]
         avalue2: Option<&'a str>,
     },
+    /// Remove subcommand
     Remove {
         /// Show help for the remove subcommand
         #[arg(short = 'h', long, action = help)]

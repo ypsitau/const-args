@@ -790,7 +790,7 @@ fn body(
                 ));
             }
             let value_name = kebab(&ident.to_string()).to_uppercase();
-            let mut spec = quote!(::const_args::ArgSpec::sub_command().value_name(#value_name));
+            let mut spec = quote!(::const_args::ArgSpec::subcommand().value_name(#value_name));
             if *optional {
                 spec = quote!(#spec.optional());
             }
@@ -1235,8 +1235,8 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
     if let Some(field) = fields.iter().find(|field| field.options.subcommand) {
         let subcommand_type = field.inner;
         parser_spec = quote!(
-            #parser_spec.sub_command_specs(
-                <#subcommand_type>::__const_args_sub_command_specs()
+            #parser_spec.subcommand_specs(
+                <#subcommand_type>::__const_args_subcommand_specs()
             )
         );
     }
@@ -1435,7 +1435,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut owned = Vec::new();
     let mut commands = Vec::new();
     let mut commands_for_self = Vec::new();
-    let mut sub_command_specs = Vec::new();
+    let mut subcommand_specs = Vec::new();
     let mut subcommand_action_arms = Vec::new();
     let mut help_arms = Vec::new();
     let mut version_arms = Vec::new();
@@ -1482,17 +1482,17 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             &CommandOptions::default(),
         )?;
         let fields = fields_info(&variant.fields)?;
-        let mut sub_command_spec =
-            quote!(::const_args::SubCommandSpec::new(SPECS).name(#name));
+        let mut subcommand_spec =
+            quote!(::const_args::SubcommandSpec::new(SPECS).name(#name));
         if let Some((about, long_about)) = doc_comment(&variant.attrs) {
-            sub_command_spec = quote!(#sub_command_spec.about(#about));
+            subcommand_spec = quote!(#subcommand_spec.about(#about));
             if let Some(long_about) = long_about {
-                sub_command_spec = quote!(#sub_command_spec.long_about(#long_about));
+                subcommand_spec = quote!(#subcommand_spec.long_about(#long_about));
             }
         }
-        sub_command_specs.push(quote!({
+        subcommand_specs.push(quote!({
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-            #sub_command_spec
+            #subcommand_spec
         }));
         commands.push(quote!(#name => {
             const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
@@ -1620,12 +1620,12 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             }
 
             #[doc(hidden)]
-            pub const fn __const_args_sub_command_specs(
-            ) -> &'static [::const_args::SubCommandSpec] {
-                const SUB_COMMAND_SPECS: &[::const_args::SubCommandSpec] = &[
-                    #(#sub_command_specs,)*
+            pub const fn __const_args_subcommand_specs(
+            ) -> &'static [::const_args::SubcommandSpec] {
+                const SUBCOMMAND_SPECS: &[::const_args::SubcommandSpec] = &[
+                    #(#subcommand_specs,)*
                 ];
-                SUB_COMMAND_SPECS
+                SUBCOMMAND_SPECS
             }
 
             #[doc(hidden)]
@@ -1784,7 +1784,7 @@ mod tests {
     }
 
     #[test]
-    fn sub_command_specs_do_not_inherit_cargo_metadata() {
+    fn subcommand_specs_do_not_inherit_cargo_metadata() {
         let input: DeriveInput = syn::parse_quote!(
             enum Commands {
                 Add { flag: bool },

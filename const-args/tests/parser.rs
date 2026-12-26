@@ -5,7 +5,7 @@ extern crate alloc;
 extern crate std;
 
 use const_args::{
-    Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig, SubCommandSpec,
+    Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig, SubcommandSpec,
 };
 
 #[test]
@@ -22,7 +22,7 @@ fn test_parse() {
                         result.push_str(&alloc::format!("cmd=[{}]", name));
                     }
                     Arg::SubCommand(name) => {
-                        result.push_str(&alloc::format!("sub_command=[{}]", name));
+                        result.push_str(&alloc::format!("subcommand=[{}]", name));
                     }
                     Arg::OptFlag(name) => {
                         result.push_str(&alloc::format!("{}=true", name));
@@ -161,7 +161,7 @@ fn test_parse() {
         const ARG_SPECS: &[ArgSpec] = &[
             ArgSpec::opt_flag("flag").help("Optional flag"),
             ArgSpec::opt_value("opt").help("Optional value"),
-            ArgSpec::sub_command().help("Sub-command"),
+            ArgSpec::subcommand().help("Sub-command"),
         ];
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
@@ -169,7 +169,7 @@ fn test_parse() {
     let mut args = Args::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
     assert_eq!(
         eval_parser(&command, &mut args),
-        "cmd=[cmd] flag=true opt=[value] sub_command=[add]"
+        "cmd=[cmd] flag=true opt=[value] subcommand=[add]"
     );
     let command = {
         const ARG_SPECS: &[ArgSpec] = &[
@@ -530,15 +530,14 @@ fn print_help_blocking_writes_to_embedded_writer() {
 }
 
 #[test]
-fn print_help_lists_sub_commands_with_aligned_descriptions() {
-    const SUB_COMMAND_SPECS: &[SubCommandSpec] = &[
-        SubCommandSpec::new(&[]).name("run").about("Run the command"),
-        SubCommandSpec::new(&[])
+fn print_help_lists_subcommands_with_aligned_descriptions() {
+    const SUBCOMMAND_SPECS: &[SubcommandSpec] = &[
+        SubcommandSpec::new(&[]).name("run").about("Run the command"),
+        SubcommandSpec::new(&[])
             .name("inspect")
             .long_about("Inspect details"),
     ];
-    const COMMAND_SPEC: CommandSpec =
-        CommandSpec::new(&[]).sub_command_specs(SUB_COMMAND_SPECS);
+    const COMMAND_SPEC: CommandSpec = CommandSpec::new(&[]).subcommand_specs(SUBCOMMAND_SPECS);
     let mut buffer = [0; 128];
     let mut writer = &mut buffer[..];
     let mut printer = const_args::ArgPrinterAsync::new(&mut writer);

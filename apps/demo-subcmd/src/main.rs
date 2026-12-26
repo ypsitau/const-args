@@ -52,7 +52,7 @@ fn main() {
                     ArgSpec::opt_flag("flag2").short('g').help("Flag 2"),
                     ArgSpec::opt_value("value1").short('v').help("Value 1"),
                     ArgSpec::opt_value("value2").short('w').help("Value 2"),
-                    ArgSpec::sub_command().optional().help("Subcommand name"),
+                    ArgSpec::subcommand().optional().help("Subcommand name"),
                 ];
                 const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
                 Command::new(&COMMAND_SPEC, Default::default())

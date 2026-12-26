@@ -179,7 +179,7 @@ fields are omitted; if both are empty, nothing is printed.
 `Command::print_version_async`, `print_version_blocking`, and `print_version_std`
 provide the same output directly to their respective writer types; the last
 method requires the `std` feature.
-For derived parsers, `CommandSpec::get_sub_command_specs()` returns metadata for
+For derived parsers, `CommandSpec::get_subcommand_specs()` returns metadata for
 each direct subcommand, including its name, documentation, and argument specs.
 
 On a field of a `Parser` struct or a named `Subcommand` variant, `#[arg(...)]`

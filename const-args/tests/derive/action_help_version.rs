@@ -164,10 +164,10 @@ enum CommandSpecCommand {
 }
 
 #[test]
-fn parser_command_spec_stores_sub_command_specs() {
+fn parser_command_spec_stores_subcommand_specs() {
     let specs = CommandSpecRoot::command()
         .command_spec
-        .get_sub_command_specs();
+        .get_subcommand_specs();
     assert_eq!(specs.len(), 2);
     assert_eq!(specs[0].get_name(), "execute");
     assert_eq!(specs[0].get_about(), "Run it.");

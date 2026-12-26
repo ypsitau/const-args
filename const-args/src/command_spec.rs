@@ -1,16 +1,16 @@
 use crate::{ArgPrinter, ArgSpec};
 
 //-----------------------------------------------------------------------------
-// SubCommandSpec
+// SubcommandSpec
 //-----------------------------------------------------------------------------
-pub struct SubCommandSpec {
+pub struct SubcommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
     pub(crate) name: &'static str,
     pub(crate) about: &'static str,
     pub(crate) long_about: &'static str,
 }
 
-impl SubCommandSpec {
+impl SubcommandSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
         Self {
             arg_specs,
@@ -57,7 +57,7 @@ impl SubCommandSpec {
 //-----------------------------------------------------------------------------
 pub struct CommandSpec {
     pub(crate) arg_specs: &'static [ArgSpec],
-    pub(crate) sub_command_specs: &'static [SubCommandSpec],
+    pub(crate) subcommand_specs: &'static [SubcommandSpec],
     pub(crate) name: &'static str,
     pub(crate) version: &'static str,
     pub(crate) author: &'static str,
@@ -69,7 +69,7 @@ impl CommandSpec {
     pub const fn new(arg_specs: &'static [ArgSpec]) -> Self {
         Self {
             arg_specs,
-            sub_command_specs: &[],
+            subcommand_specs: &[],
             name: "",
             version: "",
             author: "",
@@ -78,16 +78,16 @@ impl CommandSpec {
         }
     }
 
-    pub const fn sub_command_specs(
+    pub const fn subcommand_specs(
         mut self,
-        sub_command_specs: &'static [SubCommandSpec],
+        subcommand_specs: &'static [SubcommandSpec],
     ) -> Self {
-        self.sub_command_specs = sub_command_specs;
+        self.subcommand_specs = subcommand_specs;
         self
     }
 
-    pub const fn get_sub_command_specs(&self) -> &'static [SubCommandSpec] {
-        self.sub_command_specs
+    pub const fn get_subcommand_specs(&self) -> &'static [SubcommandSpec] {
+        self.subcommand_specs
     }
 
     pub const fn name(mut self, name: &'static str) -> Self {
@@ -125,7 +125,7 @@ impl CommandSpec {
         printer.about(&self, &mut proceeded).await?;
         printer.usage(&self, &mut proceeded).await?;
         printer.arguments(&self, &mut proceeded).await?;
-        printer.sub_commands(&self, &mut proceeded).await?;
+        printer.subcommands(&self, &mut proceeded).await?;
         printer.options(&self, &mut proceeded).await?;
         Ok(())
     }

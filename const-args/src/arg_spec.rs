@@ -110,7 +110,7 @@ impl ArgSpec {
         }
     }
 
-    pub const fn sub_command() -> Self {
+    pub const fn subcommand() -> Self {
         Self {
             name: "",
             arg_occurrence: ArgOccurrence::One,
@@ -200,7 +200,7 @@ impl ArgSpec {
         assert!(!value_names.is_empty(), "value_names must not be empty");
         assert!(self.value_names.is_empty(), "value_names already set");
         assert!(
-            !self.is_opt_flag() && !self.is_action_sub_command(),
+            !self.is_opt_flag() && !self.is_action_subcommand(),
             "value_names requires a value argument"
         );
         let mut i = 0;
@@ -317,7 +317,7 @@ struct Args {
     )]
     pub const fn num_args(mut self, min: usize, max: usize) -> Self {
         assert!(min <= max, "num_args minimum exceeds maximum");
-        if self.is_positional() && !self.is_action_sub_command() {
+        if self.is_positional() && !self.is_action_subcommand() {
             self.arg_occurrence = if self.is_optional() {
                 ArgOccurrence::ZeroOrMore
             } else {
@@ -356,7 +356,7 @@ struct Args {
         !self.is_option()
     }
 
-    pub const fn is_action_sub_command(&self) -> bool {
+    pub const fn is_action_subcommand(&self) -> bool {
         matches!(self.arg_action, ArgAction::SubCommand)
     }
 
