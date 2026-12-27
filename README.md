@@ -30,16 +30,16 @@ cargo run -p demo-subcmd-derive -- -f add --avalue1 example
 cargo run -p demo-subcmd-derive -- remove --help
 ```
 
-## Splitting a command line with `Args`
+## Splitting a command line with `ArgTokenizer`
 
-`Args::new` turns a command-line string into an iterator of borrowed `&str`
+`ArgTokenizer::new` turns a command-line string into an iterator of borrowed `&str`
 tokens without allocating. This is useful when input comes from a serial
 console rather than the operating system.
 
 ```rust
-use const_args::Args;
+use const_args::ArgTokenizer;
 
-let mut args = Args::new(r#"app --name "hello world""#);
+let mut args = ArgTokenizer::new(r#"app --name "hello world""#);
 assert_eq!(args.next(), Some("app"));
 assert_eq!(args.next(), Some("--name"));
 assert_eq!(args.next(), Some(r#""hello world""#));
@@ -52,7 +52,7 @@ input. Escape sequences and shell expansions are not interpreted. The public
 `unquote` function removes matching quotes surrounding an entire token, and
 `Command` applies it to argument values.
 
-`Args` can be passed directly to `Command::parse` or a derive-generated
+`ArgTokenizer` can be passed directly to `Command::parse` or a derive-generated
 `try_parse_from`. By default, the first token is treated as the command name.
 
 ## Derive

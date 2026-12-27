@@ -5,12 +5,12 @@ extern crate alloc;
 extern crate std;
 
 use const_args::{
-    Arg, ArgError, ArgSpec, Args, Command, CommandSpec, ParseConfig, SubcommandSpec,
+    Arg, ArgError, ArgSpec, ArgTokenizer, Command, CommandSpec, ParseConfig, SubcommandSpec,
 };
 
 #[test]
 fn test_parse() {
-    fn eval_parser(command: &Command, args: &mut Args) -> alloc::string::String {
+    fn eval_parser(command: &Command, args: &mut ArgTokenizer) -> alloc::string::String {
         let mut result = alloc::string::String::new();
         command
             .parse(args, |arg| {
@@ -42,7 +42,7 @@ fn test_parse() {
         result
     }
     fn eval_parser_input(command: &Command, input: &str) -> alloc::string::String {
-        eval_parser(command, &mut Args::new(input))
+        eval_parser(command, &mut ArgTokenizer::new(input))
     }
     //-----------------------------------------------------------------------------------------
     let command = {
@@ -166,7 +166,8 @@ fn test_parse() {
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    let mut args = Args::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
+    let mut args =
+        ArgTokenizer::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
     assert_eq!(
         eval_parser(&command, &mut args),
         "cmd=[cmd] flag=true opt=[value] subcommand=[add]"

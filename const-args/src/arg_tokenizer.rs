@@ -1,18 +1,21 @@
 //-----------------------------------------------------------------------------
-// Args
+// ArgTokenizer
 //-----------------------------------------------------------------------------
-pub struct Args<'a> {
+/// Splits a command-line string into borrowed argument tokens without allocating.
+///
+/// Quotes are preserved; escape sequences and shell expansions are not interpreted.
+pub struct ArgTokenizer<'a> {
     line: &'a str,
     ibyte_cur: usize,
 }
 
-impl<'a> Args<'a> {
+impl<'a> ArgTokenizer<'a> {
     pub fn new(line: &'a str) -> Self {
         Self { line, ibyte_cur: 0 }
     }
 }
 
-impl<'a> Iterator for Args<'a> {
+impl<'a> Iterator for ArgTokenizer<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<Self::Item> {

@@ -6,8 +6,8 @@ extern crate std;
 #[cfg(feature = "std")]
 extern crate alloc;
 
-mod args;
-pub use args::*;
+mod arg_tokenizer;
+pub use arg_tokenizer::*;
 
 mod command;
 pub use command::*;

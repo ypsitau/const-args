@@ -2,11 +2,11 @@
 
 extern crate alloc;
 
-use const_args::{unquote, Args};
+use const_args::{unquote, ArgTokenizer};
 
 fn render_args(line: &str) -> alloc::string::String {
     let mut result = alloc::string::String::new();
-    for arg in Args::new(line) {
+    for arg in ArgTokenizer::new(line) {
         if !result.is_empty() { result.push(' '); }
         result.push('[');
         result.push_str(arg);
