@@ -748,7 +748,7 @@ fn body(
     fields: &Fields,
     constructor: Tokens,
     borrowed: bool,
-    skip_command: bool,
+    subcommand_index: Option<usize>,
     command_options: &CommandOptions,
 ) -> syn::Result<(Tokens, Vec<Tokens>)> {
     let fields = fields_info(fields)?;
@@ -1128,10 +1128,23 @@ fn body(
             }
         }
     }
-    let config = if skip_command {
-        quote!(::const_args::ParseConfig::new().skip_command())
+    let parser = if let Some(index) = subcommand_index {
+        quote! {
+            let __const_args_parser = ::const_args::Command::new(
+                &const { ::const_args::CommandSpec::new(Self::__const_args_subcommand_specs()[#index].arg_specs()) },
+                ::const_args::ParseConfig::new().skip_command(),
+            );
+        }
     } else {
-        quote!(::const_args::ParseConfig::new())
+        let parser_spec = parser_spec(quote!(__CONST_ARGS_SPECS), command_options);
+        quote! {
+            const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
+            const __CONST_ARGS_PARSER_SPEC: ::const_args::CommandSpec = #parser_spec;
+            let __const_args_parser = ::const_args::Command::new(
+                &__CONST_ARGS_PARSER_SPEC,
+                ::const_args::ParseConfig::new(),
+            );
+        }
     };
     let parse = if borrowed {
         format_ident!("parse")
@@ -1139,14 +1152,10 @@ fn body(
         format_ident!("parse_each")
     };
     let build = quote!(#constructor { #(#assignments),* });
-    let parser_spec = parser_spec(quote!(__CONST_ARGS_SPECS), command_options);
     let tokens = quote! {
         #(#declarations)*
         let mut __const_args_error = None;
-        const __CONST_ARGS_SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-        const __CONST_ARGS_PARSER_SPEC: ::const_args::CommandSpec =
-            #parser_spec;
-        let __const_args_parser = ::const_args::Command::new(&__CONST_ARGS_PARSER_SPEC, #config);
+        #parser
         __const_args_parser.#parse(&mut __const_args_iter, |arg| {
             match arg {
                 #(#arms,)*
@@ -1210,13 +1219,13 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
         .filter(|field| field.options.action == Some(ArgAction::Version))
         .map(|field| field.ident)
         .collect();
-    let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, false, &command_options)?;
+    let (borrowed_body, specs) = body(&data.fields, quote!(Self), true, None, &command_options)?;
     let owned_method = if !has_lifetime
         && fields_info(&data.fields)?
             .iter()
             .all(|f| f.options.subcommand || !is_str_ref(f.inner))
     {
-        let (owned_body, _) = body(&data.fields, quote!(Self), false, false, &command_options)?;
+        let (owned_body, _) = body(&data.fields, quote!(Self), false, None, &command_options)?;
         quote! {
             pub fn try_parse_owned_from<__ConstArgsIter, __ConstArgsItem>(args: __ConstArgsIter) -> Result<Self, ::const_args::ArgError>
             where
@@ -1478,7 +1487,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             &variant.fields,
             constructor.clone(),
             true,
-            true,
+            Some(index),
             &CommandOptions::default(),
         )?;
         let fields = fields_info(&variant.fields)?;
@@ -1495,9 +1504,10 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             #subcommand_spec
         }));
         commands.push(quote!(#name => {
-            const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-            const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
-            Ok(::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command()))
+            Ok(::const_args::Command::new(
+                &const { ::const_args::CommandSpec::new(Self::__const_args_subcommand_specs()[#index].arg_specs()) },
+                ::const_args::ParseConfig::new().skip_command(),
+            ))
         }));
         let command_pattern = match &variant.fields {
             Fields::Unit => quote!(Self::#variant_ident),
@@ -1505,9 +1515,10 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             Fields::Unnamed(_) => unreachable!(),
         };
         commands_for_self.push(quote!(#command_pattern => {
-            const SPECS: &[::const_args::ArgSpec] = &[#(#specs),*];
-            const PARSER_SPEC: ::const_args::CommandSpec = ::const_args::CommandSpec::new(SPECS);
-            ::const_args::Command::new(&PARSER_SPEC, ::const_args::ParseConfig::new().skip_command())
+            ::const_args::Command::new(
+                &const { ::const_args::CommandSpec::new(Self::__const_args_subcommand_specs()[#index].arg_specs()) },
+                ::const_args::ParseConfig::new().skip_command(),
+            )
         }));
         borrowed.push(quote!(#index => { #parse }));
         if let Some(field) = fields.iter().find(|field| field.options.subcommand) {
@@ -1556,7 +1567,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             &variant.fields,
             constructor,
             false,
-            true,
+            Some(index),
             &CommandOptions::default(),
         )?;
         owned.push(quote!(#index => { #parse }));
@@ -1622,7 +1633,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             #[doc(hidden)]
             pub const fn __const_args_subcommand_specs(
             ) -> &'static [::const_args::SubcommandSpec] {
-                const SUBCOMMAND_SPECS: &[::const_args::SubcommandSpec] = &[
+                static SUBCOMMAND_SPECS: &[::const_args::SubcommandSpec] = &[
                     #(#subcommand_specs,)*
                 ];
                 SUBCOMMAND_SPECS
@@ -1793,6 +1804,40 @@ mod tests {
         let expanded = expand_subcommand(&input).unwrap().to_string();
         assert!(!expanded.contains("CARGO_PKG_NAME"));
         assert!(!expanded.contains("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn subcommand_parsers_reuse_argument_specs() {
+        let input: DeriveInput = syn::parse_quote! {
+            enum Commands {
+                First { flag: bool },
+                Second { value: u32 },
+                Empty,
+            }
+        };
+        let expanded = expand_subcommand(&input).unwrap().to_string();
+        for spec in [
+            quote!(::const_args::ArgSpec::opt_flag("flag")),
+            quote!(::const_args::ArgSpec::positional("value")),
+        ] {
+            assert_eq!(expanded.matches(&spec.to_string()).count(), 1);
+        }
+        for index in 0usize..3 {
+            let reference = quote!(Self::__const_args_subcommand_specs()[#index].arg_specs());
+            assert_eq!(expanded.matches(&reference.to_string()).count(), 4);
+        }
+
+        let input: DeriveInput = syn::parse_quote! {
+            enum Borrowed<'a> {
+                Run { value: &'a str },
+            }
+        };
+        let expanded = expand_subcommand(&input).unwrap().to_string();
+        let spec = quote!(::const_args::ArgSpec::positional("value"));
+        let index = 0usize;
+        let reference = quote!(Self::__const_args_subcommand_specs()[#index].arg_specs());
+        assert_eq!(expanded.matches(&spec.to_string()).count(), 1);
+        assert_eq!(expanded.matches(&reference.to_string()).count(), 3);
     }
 
     #[test]

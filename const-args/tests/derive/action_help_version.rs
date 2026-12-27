@@ -179,6 +179,67 @@ fn parser_command_spec_stores_subcommand_specs() {
     assert!(specs[1].arg_specs().is_empty());
 }
 
+#[derive(Subcommand)]
+#[allow(dead_code)]
+enum SharedSpecs<'a> {
+    First {
+        #[arg(long)]
+        first: bool,
+    },
+    Second {
+        #[arg(long)]
+        second: &'a str,
+    },
+    Empty,
+}
+
+#[test]
+fn subcommand_commands_share_their_argument_specs() {
+    struct SpecPrinter(alloc::vec::Vec<*const ArgSpec>);
+
+    impl const_args::ArgPrinter for SpecPrinter {
+        type Error = core::convert::Infallible;
+
+        async fn text(&mut self, _: &str) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn arg_spec_option(
+            &mut self,
+            spec: &ArgSpec,
+            _: usize,
+            _: usize,
+        ) -> Result<(), Self::Error> {
+            self.0.push(spec);
+            Ok(())
+        }
+    }
+
+    let specs = SharedSpecs::__const_args_subcommand_specs();
+    for (index, name, variant) in [
+        (0, "first", SharedSpecs::First { first: false }),
+        (1, "second", SharedSpecs::Second { second: "value" }),
+        (2, "empty", SharedSpecs::Empty),
+    ] {
+        for command in [
+            variant.__const_args_command(),
+            SharedSpecs::command_for(name).unwrap(),
+        ] {
+            let mut printer = SpecPrinter(alloc::vec::Vec::new());
+            command
+                .command_spec
+                .print_help_blocking(&mut printer)
+                .unwrap();
+            let expected: alloc::vec::Vec<*const ArgSpec> = specs[index]
+                .arg_specs()
+                .iter()
+                .map(core::ptr::from_ref)
+                .collect();
+            assert_eq!(printer.0, expected);
+        }
+    }
+}
+
 #[test]
 fn generated_embedded_handlers_print_requested_action() {
     for (args, expected) in [
