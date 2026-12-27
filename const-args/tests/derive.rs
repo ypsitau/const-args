@@ -8,6 +8,7 @@ mod derive {
     mod borrowed_numeric;
     mod borrowed_value_enum;
     mod cli;
+    mod conflicts_with;
     #[cfg(feature = "std")]
     mod empty_command_name;
     mod explicit_value_enum;

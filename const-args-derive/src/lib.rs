@@ -47,6 +47,7 @@ struct Options {
     value_enum: bool,
     num_args: Option<syn::Expr>,
     value_delimiter: Option<char>,
+    conflicts_with: Option<LitStr>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -357,6 +358,11 @@ fn options(attrs: &[Attribute], name: &str) -> syn::Result<Options> {
                         return Err(meta.error("duplicate value_delimiter"));
                     }
                     opts.value_delimiter = Some(meta.value()?.parse::<LitChar>()?.value());
+                } else if meta.path.is_ident("conflicts_with") {
+                    if opts.conflicts_with.is_some() {
+                        return Err(meta.error("duplicate conflicts_with"));
+                    }
+                    opts.conflicts_with = Some(meta.value()?.parse()?);
                 } else {
                     return Err(meta.error("unsupported arg attribute"));
                 }
@@ -660,6 +666,7 @@ fn fields_info(fields: &Fields) -> syn::Result<Vec<FieldInfo<'_>>> {
                 || options.value_enum
                 || options.num_args.is_some()
                 || options.value_delimiter.is_some()
+                || options.conflicts_with.is_some()
             {
                 return Err(syn::Error::new_spanned(
                     field,
@@ -752,6 +759,43 @@ fn body(
     command_options: &CommandOptions,
 ) -> syn::Result<(Tokens, Vec<Tokens>)> {
     let fields = fields_info(fields)?;
+    let mut conflicts = Vec::new();
+    for (index, field) in fields.iter().enumerate() {
+        if let Some(target) = &field.options.conflicts_with {
+            if !field.flag && field.options.short.is_none() && field.options.long.is_none() {
+                return Err(syn::Error::new_spanned(
+                    target,
+                    "conflicts_with requires an option",
+                ));
+            }
+            let target_name = target.value();
+            let target_index = fields
+                .iter()
+                .position(|candidate| {
+                    let name = candidate.ident.to_string();
+                    name == target_name || name.strip_prefix("r#") == Some(target_name.as_str())
+                })
+                .ok_or_else(|| syn::Error::new_spanned(target, "unknown conflicts_with field"))?;
+            let target_field = &fields[target_index];
+            if index == target_index {
+                return Err(syn::Error::new_spanned(
+                    target,
+                    "an option cannot conflict with itself",
+                ));
+            }
+            if target_field.options.subcommand
+                || (!target_field.flag
+                    && target_field.options.short.is_none()
+                    && target_field.options.long.is_none())
+            {
+                return Err(syn::Error::new_spanned(
+                    target,
+                    "conflicts_with target must be an option",
+                ));
+            }
+            conflicts.push((index, target_index));
+        }
+    }
     let mut declarations = Vec::new();
     let mut specs = Vec::new();
     let mut arms = Vec::new();
@@ -1146,10 +1190,48 @@ fn body(
             );
         }
     };
-    let parse = if borrowed {
-        format_ident!("parse")
+    let (parse, observer, conflict_checks) = if conflicts.is_empty() {
+        (
+            if borrowed {
+                format_ident!("parse")
+            } else {
+                format_ident!("parse_each")
+            },
+            quote!(),
+            quote!(),
+        )
     } else {
-        format_ident!("parse_each")
+        let names = fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| {
+                !field.options.subcommand
+                    && (field.flag || field.options.short.is_some() || field.options.long.is_some())
+            })
+            .map(|(index, field)| {
+                let name = field.ident.to_string();
+                quote!(#name => __const_args_seen[#index] = true)
+            });
+        let checks = conflicts.iter().map(|(index, target)| {
+            let name = fields[*index].ident.to_string();
+            let target_name = fields[*target].ident.to_string();
+            quote! {
+                if __const_args_seen[#index] && __const_args_seen[#target] {
+                    return Err(::const_args::ArgError::ConflictingArguments(#name, #target_name));
+                }
+            }
+        });
+        let field_count = fields.len();
+        declarations.push(quote!(let mut __const_args_seen = [false; #field_count];));
+        (
+            if borrowed {
+                format_ident!("__const_args_parse_with_option_observer")
+            } else {
+                format_ident!("__const_args_parse_each_with_option_observer")
+            },
+            quote!(, |name| match name { #(#names,)* _ => {} }),
+            quote!(#(#checks)*),
+        )
     };
     let build = quote!(#constructor { #(#assignments),* });
     let tokens = quote! {
@@ -1161,8 +1243,9 @@ fn body(
                 #(#arms,)*
                 _ => {}
             }
-        })?;
+        } #observer)?;
         if let Some(err) = __const_args_error { return Err(err); }
+        #conflict_checks
         #sub_parse
         Ok(#build)
     };
@@ -1465,6 +1548,7 @@ fn expand_subcommand(input: &DeriveInput) -> syn::Result<Tokens> {
             || opts.value_enum
             || opts.num_args.is_some()
             || opts.value_delimiter.is_some()
+            || opts.conflicts_with.is_some()
         {
             return Err(syn::Error::new_spanned(
                 variant,
@@ -1854,6 +1938,30 @@ mod tests {
             let input: DeriveInput = syn::parse_str(source).unwrap();
             assert!(expand_parser(&input).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn conflicts_with_rejects_invalid_fields() {
+        for source in [
+            r#"struct Args { #[arg(conflicts_with = "missing")] flag: bool }"#,
+            r#"struct Args { #[arg(conflicts_with = "flag")] flag: bool }"#,
+            r#"struct Args { #[arg(conflicts_with = "value")] flag: bool, value: String }"#,
+            r#"struct Args { #[arg(conflicts_with = "flag")] value: String, flag: bool }"#,
+            r#"struct Args { #[arg(conflicts_with = "command")] flag: bool, #[command(subcommand)] command: Command }"#,
+            r#"struct Args { #[arg(conflicts_with = "other", conflicts_with = "other")] flag: bool, other: bool }"#,
+            r#"struct Args { #[arg(conflicts_with = 1)] flag: bool }"#,
+        ] {
+            let input: DeriveInput = syn::parse_str(source).unwrap();
+            assert!(expand_parser(&input).is_err(), "{source}");
+        }
+
+        let input: DeriveInput = syn::parse_quote! {
+            enum Commands {
+                #[arg(conflicts_with = "other")]
+                Run,
+            }
+        };
+        assert!(expand_subcommand(&input).is_err());
     }
 
     #[test]

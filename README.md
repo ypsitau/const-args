@@ -208,6 +208,30 @@ supports:
 | `value_parser = expression` | Parse each value using a function or closure returning `Result<T, &'static str>`. |
 | `num_args = count_or_range` | Set the allowed number of values per `Vec` occurrence. |
 | `value_delimiter = ','` | Split each `Vec` input value on the specified character. |
+| `conflicts_with = "field"` | Reject use with another option in the same parser or subcommand variant. |
+
+`conflicts_with` names the other Rust field, not its short or long spelling.
+The conflict is symmetric and applies only when both options are explicitly
+supplied; default values do not count as occurrences. It applies to derived
+parsers, not the manual `ArgSpec` API. A conflict returns
+`ArgError::ConflictingArguments` with the two field names.
+
+```rust
+use const_args::{ArgError, Parser};
+
+#[derive(Debug, Parser)]
+struct Cli {
+    #[arg(long, conflicts_with = "quiet")]
+    verbose: bool,
+    #[arg(long)]
+    quiet: bool,
+}
+
+assert!(matches!(
+    Cli::try_parse_from(["app", "--verbose", "--quiet"]),
+    Err(ArgError::ConflictingArguments("verbose", "quiet"))
+));
+```
 
 Help and version actions default to `Show help` and `Show version` for both
 help fields. Explicit attributes and documentation comments take precedence;

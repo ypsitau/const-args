@@ -26,6 +26,10 @@ pub enum ArgError {
     #[error("Duplicate argument: {0}")]
     DuplicateArgument(&'static str),
 
+    /// Two explicitly supplied arguments cannot be used together.
+    #[error("Conflicting arguments: {0} and {1}")]
+    ConflictingArguments(&'static str, &'static str),
+
     /// The argument name and the reason the value was rejected.
     #[error("Invalid argument value for {0}: {1}")]
     InvalidValue(&'static str, &'static str),
@@ -94,7 +98,17 @@ impl Command {
     pub fn parse<'a>(
         &self,
         args: impl IntoIterator<Item = &'a str>,
+        handler: impl FnMut(Arg<'a>),
+    ) -> Result<(), ArgError> {
+        self.__const_args_parse_with_option_observer(args, handler, |_| {})
+    }
+
+    #[doc(hidden)]
+    pub fn __const_args_parse_with_option_observer<'a>(
+        &self,
+        args: impl IntoIterator<Item = &'a str>,
         mut handler: impl FnMut(Arg<'a>),
+        mut on_option: impl FnMut(&'static str),
     ) -> Result<(), ArgError> {
         let mut state = ParseState::new(self);
         let mut args = args.into_iter();
@@ -104,7 +118,7 @@ impl Command {
             }
         }
         for arg in args {
-            if state.consume(arg, &mut handler)? {
+            if state.consume(arg, &mut handler, &mut on_option)? {
                 break;
             }
         }
@@ -115,7 +129,21 @@ impl Command {
     pub fn parse_each<I, T>(
         &self,
         args: I,
+        handler: impl for<'a> FnMut(Arg<'a>),
+    ) -> Result<(), ArgError>
+    where
+        I: IntoIterator<Item = T>,
+        T: AsRef<str>,
+    {
+        self.__const_args_parse_each_with_option_observer(args, handler, |_| {})
+    }
+
+    #[doc(hidden)]
+    pub fn __const_args_parse_each_with_option_observer<I, T>(
+        &self,
+        args: I,
         mut handler: impl for<'a> FnMut(Arg<'a>),
+        mut on_option: impl FnMut(&'static str),
     ) -> Result<(), ArgError>
     where
         I: IntoIterator<Item = T>,
@@ -129,7 +157,7 @@ impl Command {
             }
         }
         for arg in args {
-            if state.consume(arg.as_ref(), &mut handler)? {
+            if state.consume(arg.as_ref(), &mut handler, &mut on_option)? {
                 break;
             }
         }
@@ -240,6 +268,7 @@ impl<'p> ParseState<'p> {
         &mut self,
         arg: &'a str,
         handler: &mut impl FnMut(Arg<'a>),
+        on_option: &mut impl FnMut(&'static str),
     ) -> Result<bool, ArgError> {
         let arg_specs = &self.parser.command_spec.arg_specs;
         if let Some((spec, count)) = self.multiple_option.take() {
@@ -276,6 +305,7 @@ impl<'p> ParseState<'p> {
                         }
                 })
                 .ok_or(ArgError::UnknownOption)?;
+            on_option(arg_spec.name);
             if arg_spec.is_opt_value() {
                 if arg_spec.multiple_values {
                     let count = if let Some(value) = value {
@@ -320,6 +350,7 @@ impl<'p> ParseState<'p> {
                     .iter()
                     .find(|spec| spec.short == Some(short))
                     .ok_or(ArgError::UnknownOption)?;
+                on_option(arg_spec.name);
                 if arg_spec.is_opt_value() {
                     let remaining = chars.as_str();
                     let value = if remaining.is_empty() {
