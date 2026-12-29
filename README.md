@@ -80,7 +80,7 @@ negative value. Invalid expressions return `NumRangeError` before iteration.
 Enable the optional `derive` feature to generate parsers with clap-style names:
 
 ```toml
-const-args = { version = "0.1.0", features = ["derive"] }
+const-args = { version = "0.0.5", features = ["derive"] }
 ```
 
 ```rust
