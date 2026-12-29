@@ -21,6 +21,9 @@ pub use arg_printer::*;
 mod arg_spec;
 pub use arg_spec::*;
 
+mod num_range;
+pub use num_range::*;
+
 #[doc(hidden)]
 pub mod __private {
     pub use embedded_io;

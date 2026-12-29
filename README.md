@@ -55,6 +55,26 @@ input. Escape sequences and shell expansions are not interpreted. The public
 `ArgTokenizer` can be passed directly to `Command::parse` or a derive-generated
 `try_parse_from`. By default, the first token is treated as the command name.
 
+## Expanding numeric ranges with `NumRange`
+
+`NumRange` validates and lazily expands comma-separated integers and inclusive
+ranges without allocation:
+
+```rust
+use const_args::NumRange;
+
+let values: Vec<_> = NumRange::<u8>::with_bounds("1-3,5,9:7, -2", 0, 9)?
+    .collect();
+assert_eq!(values, [1, 2, 3, 5, 9, 8, 7, 0, 1, 2]);
+# Ok::<(), const_args::NumRangeError>(())
+```
+
+Ranges can ascend or descend. Missing endpoints use the integer type's limits
+with `new`, or the supplied defaults with `with_bounds`; explicit endpoints
+are not restricted by those defaults. `-5` means a missing start through `5`;
+use a colon for negative endpoints, such as `-5:-1` or `-5:-5` for a single
+negative value. Invalid expressions return `NumRangeError` before iteration.
+
 ## Derive
 
 Enable the optional `derive` feature to generate parsers with clap-style names:
