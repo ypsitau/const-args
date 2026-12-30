@@ -164,11 +164,15 @@ pub trait ArgPrinter {
         proceeded: &mut bool,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            let has_options = command_spec
+            let has_opt_short = command_spec
                 .arg_specs
                 .iter()
-                .any(|arg_spec| arg_spec.is_option());
-            if !has_options {
+                .any(|arg_spec| arg_spec.has_opt_short());
+            let has_opt_long = command_spec
+                .arg_specs
+                .iter()
+                .any(|arg_spec| arg_spec.has_opt_long());
+            if !(has_opt_short || has_opt_long) {
                 return Ok(());
             }
             if *proceeded {
@@ -194,7 +198,7 @@ pub trait ArgPrinter {
                 .filter(|arg_spec| arg_spec.is_option())
             {
                 self.begin_entry().await?;
-                self.arg_spec_option(arg_spec, max_long_len, max_value_name_len)
+                self.arg_spec_option(arg_spec, has_opt_short, max_long_len, max_value_name_len)
                     .await?;
                 self.end_entry().await?;
             }
@@ -259,11 +263,14 @@ pub trait ArgPrinter {
     fn arg_spec_option(
         &mut self,
         arg_spec: &ArgSpec,
+        has_opt_short: bool,
         max_long_len: usize,
         max_value_name_len: usize,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         async move {
-            if let Some(short) = arg_spec.short {
+            if !has_opt_short {
+                // No short option to display, so we skip this part.
+            } else if let Some(short) = arg_spec.short {
                 self.text("-").await?;
                 let mut buf = [0; 4];
                 self.text(short.encode_utf8(&mut buf)).await?;
@@ -281,20 +288,19 @@ pub trait ArgPrinter {
                 self.text(arg_spec.long).await?;
                 max_long_len - arg_spec.long.len()
             };
-            let padding_len = padding_len
-                + if arg_spec.is_opt_value() {
-                    self.text(" ").await?;
-                    if arg_spec.value_names.is_empty() {
-                        self.text("<").await?;
-                        self.text(arg_spec.value_name).await?;
-                        self.text(">").await?;
-                    } else {
-                        self.arg_spec_value_names(arg_spec).await?;
-                    }
-                    max_value_name_len - arg_spec.option_value_name_width()
+            let padding_len = padding_len + if arg_spec.is_opt_value() {
+                self.text(" ").await?;
+                if arg_spec.value_names.is_empty() {
+                    self.text("<").await?;
+                    self.text(arg_spec.value_name).await?;
+                    self.text(">").await?;
                 } else {
-                    2 + max_value_name_len + 1
-                };
+                    self.arg_spec_value_names(arg_spec).await?;
+                }
+                max_value_name_len - arg_spec.option_value_name_width()
+            } else {
+                2 + max_value_name_len + 1
+            };
             if !arg_spec.help.is_empty() || !arg_spec.possible_values.is_empty() {
                 self.padding(padding_len + 2).await?;
                 self.text(arg_spec.help).await?;

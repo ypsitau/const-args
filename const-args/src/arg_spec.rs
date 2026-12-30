@@ -376,8 +376,16 @@ struct Args {
         matches!(self.arg_action, ArgAction::Version)
     }
 
+    pub const fn has_opt_short(&self) -> bool {
+        self.short.is_some()
+    }
+
+    pub const fn has_opt_long(&self) -> bool {
+        !self.long.is_empty()
+    }
+
     pub const fn is_option(&self) -> bool {
-        !self.long.is_empty() || !self.short.is_none()
+        !self.long.is_empty() || self.short.is_some()
     }
 
     pub const fn is_required(&self) -> bool {
