@@ -4,13 +4,14 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-use const_args::{
-    Arg, ArgError, ArgSpec, ArgTokenizer, Command, CommandSpec, ParseConfig, SubcommandSpec,
-};
+use const_args::{Arg, ArgError, ArgSpec, Command, CommandSpec, ParseConfig, SubcommandSpec};
 
 #[test]
 fn test_parse() {
-    fn eval_parser(command: &Command, args: &mut ArgTokenizer) -> alloc::string::String {
+    fn eval_parser<'a>(
+        command: &Command,
+        args: impl IntoIterator<Item = &'a str>,
+    ) -> alloc::string::String {
         let mut result = alloc::string::String::new();
         command
             .parse(args, |arg| {
@@ -41,9 +42,6 @@ fn test_parse() {
             });
         result
     }
-    fn eval_parser_input(command: &Command, input: &str) -> alloc::string::String {
-        eval_parser(command, &mut ArgTokenizer::new(input))
-    }
     //-----------------------------------------------------------------------------------------
     let command = {
         const ARG_SPECS: &[ArgSpec] = &[
@@ -58,23 +56,20 @@ fn test_parse() {
             .long_about("long_about");
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&command, "cmd"), "cmd=[cmd]");
-    assert_eq!(eval_parser_input(&command, "cmd -a"), "cmd=[cmd] arg1=true");
-    assert_eq!(eval_parser_input(&command, "cmd -b"), "cmd=[cmd] arg2=true");
+    assert_eq!(eval_parser(&command, ["cmd"]), "cmd=[cmd]");
+    assert_eq!(eval_parser(&command, ["cmd", "-a"]), "cmd=[cmd] arg1=true");
+    assert_eq!(eval_parser(&command, ["cmd", "-b"]), "cmd=[cmd] arg2=true");
+    assert_eq!(eval_parser(&command, ["cmd", "-x"]), "Error: UnknownOption");
     assert_eq!(
-        eval_parser_input(&command, "cmd -x"),
+        eval_parser(&command, ["cmd", "--xxx"]),
         "Error: UnknownOption"
     );
     assert_eq!(
-        eval_parser_input(&command, "cmd --xxx"),
-        "Error: UnknownOption"
-    );
-    assert_eq!(
-        eval_parser_input(&command, "cmd -a -b"),
+        eval_parser(&command, ["cmd", "-a", "-b"]),
         "cmd=[cmd] arg1=true arg2=true"
     );
     assert_eq!(
-        eval_parser_input(&command, "cmd --arg1 --arg2"),
+        eval_parser(&command, ["cmd", "--arg1", "--arg2"]),
         "cmd=[cmd] arg1=true arg2=true"
     );
     //-----------------------------------------------------------------------------------------
@@ -87,37 +82,50 @@ fn test_parse() {
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&command, "cmd"), "cmd=[cmd]");
+    assert_eq!(eval_parser(&command, ["cmd"]), "cmd=[cmd]");
     assert_eq!(
-        eval_parser_input(&command, r#"cmd -a value"#),
+        eval_parser(&command, ["cmd", "-a", "value"]),
         "cmd=[cmd] arg1=[value]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd -b value"#),
+        eval_parser(&command, ["cmd", "-b", "value"]),
         "cmd=[cmd] arg2=[value]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd -a value_a -b value_b"#),
+        eval_parser(&command, ["cmd", "-a", "value_a", "-b", "value_b"]),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd --arg1 value_a --arg2 value_b"#),
+        eval_parser(&command, ["cmd", "--arg1", "value_a", "--arg2", "value_b"]),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd --arg1=value_a --arg2=value_b"#),
+        eval_parser(&command, ["cmd", "--arg1=value_a", "--arg2=value_b"]),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd --arg1="value_a" --arg2="value_b""#),
+        eval_parser(
+            &command,
+            ["cmd", r#"--arg1="value_a""#, r#"--arg2="value_b""#]
+        ),
         "cmd=[cmd] arg1=[value_a] arg2=[value_b]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd --arg1="value    a" --arg2="value  b""#),
+        eval_parser(
+            &command,
+            ["cmd", r#"--arg1="value    a""#, r#"--arg2="value  b""#]
+        ),
         "cmd=[cmd] arg1=[value    a] arg2=[value  b]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd --arg3 value_c"#),
+        eval_parser(
+            &command,
+            ["cmd", "--arg1", "'single quoted'", "--arg2", "\"mismatch'"]
+        ),
+        "cmd=[cmd] arg1=[single quoted] arg2=[\"mismatch']"
+    );
+    assert_eq!(
+        eval_parser(&command, ["cmd", "--arg3", "value_c"]),
         "cmd=[cmd] arg3=[value_c]"
     );
     //-----------------------------------------------------------------------------------------
@@ -129,13 +137,13 @@ fn test_parse() {
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&command, "cmd"), "Error: MissingArgument");
+    assert_eq!(eval_parser(&command, ["cmd"]), "Error: MissingArgument");
     assert_eq!(
-        eval_parser_input(&command, r#"cmd value-1"#),
+        eval_parser(&command, ["cmd", "value-1"]),
         "Error: MissingArgument"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd value-1 value-2"#),
+        eval_parser(&command, ["cmd", "value-1", "value-2"]),
         "cmd=[cmd] arg1=[value-1] arg2=[value-2]"
     );
     //-----------------------------------------------------------------------------------------
@@ -147,13 +155,13 @@ fn test_parse() {
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    assert_eq!(eval_parser_input(&command, "cmd"), "Error: MissingArgument");
+    assert_eq!(eval_parser(&command, ["cmd"]), "Error: MissingArgument");
     assert_eq!(
-        eval_parser_input(&command, r#"cmd value-1"#),
+        eval_parser(&command, ["cmd", "value-1"]),
         "cmd=[cmd] arg1=[value-1]"
     );
     assert_eq!(
-        eval_parser_input(&command, r#"cmd value-1 value-2"#),
+        eval_parser(&command, ["cmd", "value-1", "value-2"]),
         "cmd=[cmd] arg1=[value-1] arg2=[value-2]"
     );
     //-----------------------------------------------------------------------------------------
@@ -166,8 +174,17 @@ fn test_parse() {
         const COMMAND_SPEC: CommandSpec = CommandSpec::new(ARG_SPECS);
         Command::new(&COMMAND_SPEC, Default::default())
     };
-    let mut args =
-        ArgTokenizer::new("cmd --flag --opt=value add --sub-flag --sub-opt=value value1 value2");
+    let mut args = [
+        "cmd",
+        "--flag",
+        "--opt=value",
+        "add",
+        "--sub-flag",
+        "--sub-opt=value",
+        "value1",
+        "value2",
+    ]
+    .into_iter();
     assert_eq!(
         eval_parser(&command, &mut args),
         "cmd=[cmd] flag=true opt=[value] subcommand=[add]"

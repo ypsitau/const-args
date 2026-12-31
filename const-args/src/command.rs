@@ -284,7 +284,7 @@ impl<'p> ParseState<'p> {
             if arg.starts_with('-') && !(arg_spec.allow_negative_values && is_negative_value(arg)) {
                 return Err(ArgError::MissingOptValue(arg_spec.name));
             }
-            handler(Arg::OptValue(arg_spec.name, crate::unquote(arg)));
+            handler(Arg::OptValue(arg_spec.name, unquote(arg)));
             self.skip_finish = arg_spec.break_parsing;
             return Ok(arg_spec.break_parsing);
         }
@@ -316,7 +316,7 @@ impl<'p> ParseState<'p> {
                     return Ok(self.continue_multiple_option(arg_spec, count));
                 }
                 if let Some(value) = value {
-                    handler(Arg::OptValue(arg_spec.name, crate::unquote(value)));
+                    handler(Arg::OptValue(arg_spec.name, unquote(value)));
                     self.skip_finish = arg_spec.break_parsing;
                     return Ok(arg_spec.break_parsing);
                 }
@@ -336,7 +336,7 @@ impl<'p> ParseState<'p> {
                     return Ok(false);
                 }
             } else {
-                handler(Arg::Positional(arg_spec.name, crate::unquote(arg)));
+                handler(Arg::Positional(arg_spec.name, unquote(arg)));
             }
             self.skip_finish = arg_spec.break_parsing;
             return Ok(arg_spec.break_parsing);
@@ -367,7 +367,7 @@ impl<'p> ParseState<'p> {
                         return Ok(self.continue_multiple_option(arg_spec, count));
                     }
                     if let Some(value) = value {
-                        handler(Arg::OptValue(arg_spec.name, crate::unquote(value)));
+                        handler(Arg::OptValue(arg_spec.name, unquote(value)));
                         self.skip_finish = arg_spec.break_parsing;
                         return Ok(arg_spec.break_parsing);
                     }
@@ -381,7 +381,7 @@ impl<'p> ParseState<'p> {
                 }
             }
         } else if let Some(arg_spec) = self.next_positional() {
-            let value = crate::unquote(arg);
+            let value = unquote(arg);
             if arg_spec.is_action_subcommand() {
                 handler(Arg::SubCommand(value));
                 return Ok(true);
@@ -434,7 +434,7 @@ impl<'p> ParseState<'p> {
         positional: bool,
         handler: &mut impl FnMut(Arg<'a>),
     ) -> Result<usize, ArgError> {
-        let value = crate::unquote(value);
+        let value = unquote(value);
         let added = spec
             .value_delimiter
             .map_or(1, |delimiter| value.split(delimiter).count());
@@ -539,4 +539,13 @@ fn is_negative_value(arg: &str) -> bool {
             || value.eq_ignore_ascii_case("infinity")
             || value.eq_ignore_ascii_case("nan")
     })
+}
+
+fn unquote(s: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(inner) = s.strip_prefix(quote).and_then(|s| s.strip_suffix(quote)) {
+            return inner;
+        }
+    }
+    s
 }

@@ -30,51 +30,6 @@ cargo run -p demo-subcmd-derive -- -f add --avalue1 example
 cargo run -p demo-subcmd-derive -- remove --help
 ```
 
-## Splitting a command line with `ArgTokenizer`
-
-`ArgTokenizer::new` turns a command-line string into an iterator of borrowed `&str`
-tokens without allocating. This is useful when input comes from a serial
-console rather than the operating system.
-
-```rust
-use const_args::ArgTokenizer;
-
-let mut args = ArgTokenizer::new(r#"app --name "hello world""#);
-assert_eq!(args.next(), Some("app"));
-assert_eq!(args.next(), Some("--name"));
-assert_eq!(args.next(), Some(r#""hello world""#));
-assert_eq!(args.next(), None);
-```
-
-Whitespace separates tokens except inside single or double quotes. Quotes are
-preserved in the returned slices; an unclosed quote extends to the end of the
-input. Escape sequences and shell expansions are not interpreted. The public
-`unquote` function removes matching quotes surrounding an entire token, and
-`Command` applies it to argument values.
-
-`ArgTokenizer` can be passed directly to `Command::parse` or a derive-generated
-`try_parse_from`. By default, the first token is treated as the command name.
-
-## Expanding numeric ranges with `NumRange`
-
-`NumRange` validates and lazily expands comma-separated integers and inclusive
-ranges without allocation:
-
-```rust
-use const_args::NumRange;
-
-let values: Vec<_> = NumRange::<u8>::with_bounds("1-3,5,9:7, -2", 0, 9)?
-    .collect();
-assert_eq!(values, [1, 2, 3, 5, 9, 8, 7, 0, 1, 2]);
-# Ok::<(), const_args::NumRangeError>(())
-```
-
-Ranges can ascend or descend. Missing endpoints use the integer type's limits
-with `new`, or the supplied defaults with `with_bounds`; explicit endpoints
-are not restricted by those defaults. `-5` means a missing start through `5`;
-use a colon for negative endpoints, such as `-5:-1` or `-5:-5` for a single
-negative value. Invalid expressions return `NumRangeError` before iteration.
-
 ## Derive
 
 Enable the optional `derive` feature to generate parsers with clap-style names:
@@ -129,6 +84,7 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
 Neither parsing method collects the iterator. Borrowed parsing works in
 `no_std` without `alloc`; `alloc::string::String` output fields allocate when
 copied. For an owned output type, `try_parse_from` also accepts borrowed input.
+Argument values surrounded by matching single or double quotes are unquoted.
 
 ### Field types
 
