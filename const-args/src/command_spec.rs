@@ -180,6 +180,7 @@ mod tests {
 
     use super::*;
     use alloc::{string::String, vec::Vec};
+    use crate::ArgError;
 
     #[derive(Default)]
     struct Printer {
@@ -234,24 +235,22 @@ mod tests {
                 &["Argument capacity exceeded: ", "arg", "\n"],
             ),
         ];
-        let spec = CommandSpec::new(&[]);
         for (error, expected) in cases {
             let mut printer = Printer::default();
-            spec.print_error_blocking(&mut printer, error).unwrap();
+            error.print_error_blocking(&mut printer).unwrap();
             assert_eq!(printer.chunks, *expected);
         }
     }
 
     #[test]
     fn propagates_printer_errors_without_writing_more() {
-        let spec = CommandSpec::new(&[]);
         for fail_at in 0..5 {
             let mut printer = Printer {
                 fail_at: Some(fail_at),
                 ..Printer::default()
             };
             assert_eq!(
-                spec.print_error_blocking(&mut printer, &ArgError::InvalidValue("arg", "reason")),
+                ArgError::InvalidValue("arg", "reason").print_error_blocking(&mut printer),
                 Err(())
             );
             assert_eq!(printer.chunks.len(), fail_at);
