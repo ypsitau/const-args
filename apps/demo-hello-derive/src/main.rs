@@ -32,10 +32,16 @@ struct Args<'a> {
 
 fn main() {
     let args: Vec<_> = env::args().collect();
-    let parsed = Args::try_parse_from(args.iter().map(String::as_str))
-        .unwrap_or_else(|err| panic!("Error parsing arguments: {}", err));
-    if parsed.handle_help_std(&mut std::io::stderr()).unwrap() { return; }
-
+    let parsed = match Args::try_parse_from(args.iter().map(String::as_str)) {
+        Ok(parsed) => {
+            if parsed.handle_help_std(&mut std::io::stderr()).unwrap() { return; }
+            parsed
+        }
+        Err(err) => {
+            err.print_std(&mut std::io::stderr()).unwrap();
+            return;
+        }
+    };
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);
     println!("{:?}", parsed);

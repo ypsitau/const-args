@@ -1,4 +1,4 @@
-use crate::{ArgSpec, CommandSpec};
+use crate::{ArgSpec, ArgPrinter, CommandSpec};
 #[cfg(feature = "std")]
 extern crate alloc;
 
@@ -39,6 +39,90 @@ pub enum ArgError {
 
     #[error("Argument capacity exceeded: {0}")]
     CapacityExceeded(&'static str),
+}
+
+impl ArgError {
+    pub async fn print_async<Writer: embedded_io_async::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
+        let mut printer = crate::ArgPrinterAsync::new(writer);
+        self.emit_async(&mut printer).await
+    }
+
+    pub fn print_blocking<Writer: embedded_io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), Writer::Error> {
+        let mut printer = crate::ArgPrinterBlocking::new(writer);
+        self.emit_blocking(&mut printer)
+    }
+
+    #[cfg(feature = "std")]
+    pub fn print_std<Writer: std::io::Write>(
+        &self,
+        writer: &mut Writer,
+    ) -> Result<(), std::io::Error> {
+        let mut printer = crate::ArgPrinterStd::new(writer);
+        self.emit_blocking(&mut printer)
+    }
+
+    pub async fn emit_async<Printer>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error>
+    where
+        Printer: ArgPrinter,
+    {
+        match self {
+            ArgError::UnknownOption => printer.text("Unknown option").await?,
+            ArgError::UnexpectedOptValue(name) => {
+                printer.text("Unexpected option value: ").await?;
+                printer.text(name).await?;
+            }
+            ArgError::MissingOptValue(name) => {
+                printer.text("Missing option value: ").await?;
+                printer.text(name).await?;
+            }
+            ArgError::MissingArgument => printer.text("Missing argument").await?,
+            ArgError::UnknownSubcommand => printer.text("Unknown subcommand").await?,
+            ArgError::DuplicateArgument(name) => {
+                printer.text("Duplicate argument: ").await?;
+                printer.text(name).await?;
+            }
+            ArgError::ConflictingArguments(first, second) => {
+                printer.text("Conflicting arguments: ").await?;
+                printer.text(first).await?;
+                printer.text(" and ").await?;
+                printer.text(second).await?;
+            }
+            ArgError::InvalidValue(name, reason) => {
+                printer.text("Invalid argument value for ").await?;
+                printer.text(name).await?;
+                printer.text(": ").await?;
+                printer.text(reason).await?;
+            }
+            ArgError::InvalidValueCount(name) => {
+                printer.text("Invalid number of argument values: ").await?;
+                printer.text(name).await?;
+            }
+            ArgError::CapacityExceeded(name) => {
+                printer.text("Argument capacity exceeded: ").await?;
+                printer.text(name).await?;
+            }
+        }
+        printer.newline().await
+    }
+
+    pub fn emit_blocking<Printer>(
+        &self,
+        printer: &mut Printer,
+    ) -> Result<(), Printer::Error>
+    where
+        Printer: ArgPrinter,
+    {
+        embassy_futures::block_on(self.emit_async(printer))
+    }
 }
 
 //-----------------------------------------------------------------------------

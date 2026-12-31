@@ -173,3 +173,88 @@ impl CommandSpec {
         embassy_futures::block_on(self.print_version_async(printer))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+
+    use super::*;
+    use alloc::{string::String, vec::Vec};
+
+    #[derive(Default)]
+    struct Printer {
+        chunks: Vec<String>,
+        fail_at: Option<usize>,
+    }
+
+    impl ArgPrinter for Printer {
+        type Error = ();
+
+        async fn text(&mut self, text: &str) -> Result<(), Self::Error> {
+            if self.fail_at == Some(self.chunks.len()) {
+                return Err(());
+            }
+            self.chunks.push(String::from(text));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn prints_all_errors_in_separate_chunks() {
+        let cases: &[(ArgError, &[&str])] = &[
+            (ArgError::UnknownOption, &["Unknown option", "\n"]),
+            (
+                ArgError::UnexpectedOptValue("option"),
+                &["Unexpected option value: ", "option", "\n"],
+            ),
+            (
+                ArgError::MissingOptValue("option"),
+                &["Missing option value: ", "option", "\n"],
+            ),
+            (ArgError::MissingArgument, &["Missing argument", "\n"]),
+            (ArgError::UnknownSubcommand, &["Unknown subcommand", "\n"]),
+            (
+                ArgError::DuplicateArgument("arg"),
+                &["Duplicate argument: ", "arg", "\n"],
+            ),
+            (
+                ArgError::ConflictingArguments("first", "second"),
+                &["Conflicting arguments: ", "first", " and ", "second", "\n"],
+            ),
+            (
+                ArgError::InvalidValue("arg", "reason"),
+                &["Invalid argument value for ", "arg", ": ", "reason", "\n"],
+            ),
+            (
+                ArgError::InvalidValueCount("arg"),
+                &["Invalid number of argument values: ", "arg", "\n"],
+            ),
+            (
+                ArgError::CapacityExceeded("arg"),
+                &["Argument capacity exceeded: ", "arg", "\n"],
+            ),
+        ];
+        let spec = CommandSpec::new(&[]);
+        for (error, expected) in cases {
+            let mut printer = Printer::default();
+            spec.print_error_blocking(&mut printer, error).unwrap();
+            assert_eq!(printer.chunks, *expected);
+        }
+    }
+
+    #[test]
+    fn propagates_printer_errors_without_writing_more() {
+        let spec = CommandSpec::new(&[]);
+        for fail_at in 0..5 {
+            let mut printer = Printer {
+                fail_at: Some(fail_at),
+                ..Printer::default()
+            };
+            assert_eq!(
+                spec.print_error_blocking(&mut printer, &ArgError::InvalidValue("arg", "reason")),
+                Err(())
+            );
+            assert_eq!(printer.chunks.len(), fail_at);
+        }
+    }
+}
