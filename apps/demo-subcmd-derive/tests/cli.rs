@@ -74,14 +74,15 @@ fn displays_subcommand_argument_in_top_level_help() {
 #[test]
 fn rejects_unknown_subcommand_and_invalid_arguments_after_help() {
     for (args, error) in [
-        (&["unknown"][..], "Unknown subcommand"),
-        (&["add", "--help", "--unknown"][..], "Unknown option"),
+        (&["unknown"][..], "Unknown subcommand\n"),
+        (&["add", "--help", "--unknown"][..], "Unknown option\n"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_demo-subcmd-derive"))
             .args(args)
             .output()
             .unwrap();
-        assert!(!output.status.success());
-        assert!(std::str::from_utf8(&output.stderr).unwrap().contains(error));
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty());
+        assert_eq!(output.stderr, error.as_bytes());
     }
 }

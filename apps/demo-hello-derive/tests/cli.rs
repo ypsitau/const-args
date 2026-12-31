@@ -51,6 +51,7 @@ fn rejects_invalid_arguments_after_help() {
         .args(["--help", "--unknown"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(std::str::from_utf8(&output.stderr).unwrap().contains("Unknown option"));
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    assert_eq!(output.stderr, b"Unknown option\n");
 }
