@@ -55,7 +55,8 @@ fn main() {
                 Arg::Positional("arg2", value) => args.arg2 = Some(value),
                 _ => (),
             }) {
-                panic!("Error parsing arguments: {}", err);
+                err.print_std(&mut std::io::stderr()).unwrap();
+                std::process::exit(1);
             }
             if args.help {
                 command.print_help_std(&mut std::io::stderr()).unwrap();
