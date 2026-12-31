@@ -67,16 +67,8 @@ enum Subcmd<'a> {
 
 fn main() {
     let args: Vec<_> = env::args().collect();
-    let parsed = match Args::try_parse_from(args.iter().map(String::as_str)) {
-        Ok(parsed) => {
-            if parsed.handle_help_std(&mut std::io::stderr()).unwrap() { return; }
-            parsed
-        }
-        Err(err) => {
-            err.handle_error_std(&mut std::io::stderr()).unwrap();
-            return;
-        }
-    };
+    let Some(parsed) = Args::parse_or_print_std(args.iter().map(String::as_str),
+        &mut std::io::stderr()).unwrap() else { return; };
     let cmd_name = args.first().map_or("", String::as_str);
     println!("cmd_name: {:?}", cmd_name);
     println!("{:?}", parsed);

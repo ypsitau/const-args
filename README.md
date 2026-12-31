@@ -76,6 +76,13 @@ let args = Cli::try_parse_from(["app", "--output", "result", "add", "item"])?;
 - `try_parse_from(args) -> Result<Self, ArgError>`: parses an iterator of
   `&str`, including the command name as its first item. Borrowed fields refer
   directly to the input, which must outlive the result.
+- `parse_or_print_async(args, writer)` and `parse_or_print_blocking(args, writer)`:
+  parse borrowed input and print requested help, version, or a parse error to
+  the writer. They return `Ok(Some(parsed))` for normal parsing, `Ok(None)`
+  after printing, and `Err` if writing fails. `parse_or_print_std` provides
+  the same behavior for `std::io::Write` when the `std` feature is enabled.
+  `Ok(None)` does not distinguish an action from a parse error; use
+  `try_parse_from` and the separate handlers when that distinction is needed.
 - `try_parse_owned_from(args) -> Result<Self, ArgError>`: parses an iterator of
   items implementing `AsRef<str>`, including `String`. This method is generated
   for structs without a lifetime parameter or borrowed string fields; any

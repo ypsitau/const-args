@@ -1399,7 +1399,59 @@ fn expand_parser(input: &DeriveInput) -> syn::Result<Tokens> {
                 }
             }
 
-            ::const_args::__const_args_parser_std_methods!();
+            /// Parses arguments and prints requested help, version, or a parse error.
+            ///
+            /// Returns `Some` for normal parsing, `None` after printing, or a writer error.
+            pub async fn parse_or_print_async<#method_lt __ConstArgsIter, __ConstArgsWriter>(
+                args: __ConstArgsIter,
+                writer: &mut __ConstArgsWriter,
+            ) -> ::core::result::Result<::core::option::Option<Self>, __ConstArgsWriter::Error>
+            where
+                __ConstArgsIter: ::core::iter::IntoIterator<Item = &#lt str>,
+                __ConstArgsWriter: ::const_args::__private::embedded_io_async::Write,
+            {
+                match Self::try_parse_from(args) {
+                    Ok(parsed) => {
+                        if parsed.handle_help_async(writer).await? {
+                            Ok(None)
+                        } else {
+                            Ok(Some(parsed))
+                        }
+                    }
+                    Err(error) => {
+                        error.handle_error_async(writer).await?;
+                        Ok(None)
+                    }
+                }
+            }
+
+            /// Parses arguments and prints requested help, version, or a parse error.
+            ///
+            /// Returns `Some` for normal parsing, `None` after printing, or a writer error.
+            pub fn parse_or_print_blocking<#method_lt __ConstArgsIter, __ConstArgsWriter>(
+                args: __ConstArgsIter,
+                writer: &mut __ConstArgsWriter,
+            ) -> ::core::result::Result<::core::option::Option<Self>, __ConstArgsWriter::Error>
+            where
+                __ConstArgsIter: ::core::iter::IntoIterator<Item = &#lt str>,
+                __ConstArgsWriter: ::const_args::__private::embedded_io::Write,
+            {
+                match Self::try_parse_from(args) {
+                    Ok(parsed) => {
+                        if parsed.handle_help_blocking(writer)? {
+                            Ok(None)
+                        } else {
+                            Ok(Some(parsed))
+                        }
+                    }
+                    Err(error) => {
+                        error.handle_error_blocking(writer)?;
+                        Ok(None)
+                    }
+                }
+            }
+
+            ::const_args::__const_args_parser_std_methods!([#method_lt] #lt);
 
             pub fn command() -> ::const_args::Command {
                 ::const_args::Command::new(

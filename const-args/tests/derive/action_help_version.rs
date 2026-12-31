@@ -382,6 +382,133 @@ fn generated_std_handler_prints_actions_and_propagates_errors() {
     );
 }
 
+#[derive(Parser)]
+struct BorrowedOutput<'a> {
+    #[arg(long)]
+    value: Option<&'a str>,
+}
+
+#[test]
+fn parse_or_print_handles_all_outcomes_with_embedded_writers() {
+    for (args, expected) in [
+        (&["app"][..], None),
+        (&["app", "--help"][..], Some("help")),
+        (&["app", "--version"][..], Some("version")),
+        (&["app", "--help", "--version"][..], Some("help")),
+        (&["app", "run", "--help"][..], Some("subcommand")),
+        (&["app", "--unknown"][..], Some("Unknown option\n")),
+    ] {
+        let mut async_buffer = [0; 1024];
+        let mut async_writer = &mut async_buffer[..];
+        let async_result = embassy_futures::block_on(Cli::parse_or_print_async(
+            args.iter().copied(),
+            &mut async_writer,
+        ))
+        .unwrap();
+        let async_len = 1024 - async_writer.len();
+
+        let mut blocking_buffer = [0; 1024];
+        let mut blocking_writer = &mut blocking_buffer[..];
+        let blocking_result =
+            Cli::parse_or_print_blocking(args.iter().copied(), &mut blocking_writer).unwrap();
+        let blocking_len = 1024 - blocking_writer.len();
+        assert_eq!(async_result.is_some(), expected.is_none());
+        assert_eq!(blocking_result.is_some(), expected.is_none());
+        assert_eq!(&async_buffer[..async_len], &blocking_buffer[..blocking_len]);
+
+        let output = core::str::from_utf8(&async_buffer[..async_len]).unwrap();
+        match expected {
+            None => assert_eq!(output, ""),
+            Some("help") => assert!(output.contains("--more-help")),
+            Some("subcommand") => assert!(output.contains("--extra-help")),
+            Some("version") => assert_eq!(
+                output,
+                concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"), "\n")
+            ),
+            Some(text) => assert_eq!(output, text),
+        }
+    }
+
+    let input = alloc::string::String::from("borrowed");
+    let mut buffer = [0; 1];
+    let mut writer = &mut buffer[..];
+    let parsed =
+        BorrowedOutput::parse_or_print_blocking(["app", "--value", input.as_str()], &mut writer)
+            .unwrap()
+            .unwrap();
+    assert_eq!(parsed.value, Some(input.as_str()));
+    assert_eq!(writer.len(), 1);
+    let parsed = embassy_futures::block_on(BorrowedOutput::parse_or_print_async(
+        ["app", "--value", input.as_str()],
+        &mut writer,
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(parsed.value, Some(input.as_str()));
+}
+
+#[test]
+fn parse_or_print_propagates_embedded_writer_errors() {
+    for args in [&["app", "--help"][..], &["app", "--unknown"][..]] {
+        let mut buffer = [0; 2];
+        let mut writer = &mut buffer[..];
+        assert!(matches!(
+            embassy_futures::block_on(Cli::parse_or_print_async(args.iter().copied(), &mut writer)),
+            Err(embedded_io::SliceWriteError::Full)
+        ));
+        let mut buffer = [0; 2];
+        let mut writer = &mut buffer[..];
+        assert!(matches!(
+            Cli::parse_or_print_blocking(args.iter().copied(), &mut writer),
+            Err(embedded_io::SliceWriteError::Full)
+        ));
+    }
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn parse_or_print_std_handles_outcomes_and_writer_errors() {
+    extern crate std;
+
+    for (args, expected) in [
+        (&["app"][..], None),
+        (&["app", "--version"][..], Some("actions 1.2\n")),
+        (&["app", "--unknown"][..], Some("Unknown option\n")),
+    ] {
+        let mut output = alloc::vec::Vec::new();
+        let parsed = ActionOutput::parse_or_print_std(args.iter().copied(), &mut output).unwrap();
+        assert_eq!(parsed.is_some(), expected.is_none());
+        assert_eq!(
+            core::str::from_utf8(&output).unwrap(),
+            expected.unwrap_or("")
+        );
+    }
+
+    let mut output = alloc::vec::Vec::new();
+    let parsed = Cli::parse_or_print_std(["app", "run", "--help"], &mut output).unwrap();
+    assert!(parsed.is_none());
+    assert!(
+        core::str::from_utf8(&output)
+            .unwrap()
+            .contains("--extra-help")
+    );
+
+    let input = alloc::string::String::from("borrowed");
+    let parsed = BorrowedOutput::parse_or_print_std(["app", "--value", input.as_str()], &mut output)
+        .unwrap()
+        .unwrap();
+    assert_eq!(parsed.value, Some(input.as_str()));
+
+    for args in [&["app", "--help"][..], &["app", "--unknown"][..]] {
+        let mut buffer = [0; 2];
+        let mut writer = std::io::Cursor::new(&mut buffer[..]);
+        assert!(matches!(
+            ActionOutput::parse_or_print_std(args.iter().copied(), &mut writer),
+            Err(error) if error.kind() == std::io::ErrorKind::WriteZero
+        ));
+    }
+}
+
 #[test]
 fn parser_reports_action_field_values() {
     let mut cli = Cli::try_parse_from(["app"]).unwrap();
