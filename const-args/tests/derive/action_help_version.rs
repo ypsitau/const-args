@@ -89,6 +89,7 @@ fn action_help_text_defaults_preserve_explicit_and_documented_values() {
         async fn arg_spec_option(
             &mut self,
             spec: &ArgSpec,
+            _: bool,
             _: usize,
             _: usize,
         ) -> Result<(), Self::Error> {
@@ -207,6 +208,7 @@ fn subcommand_commands_share_their_argument_specs() {
         async fn arg_spec_option(
             &mut self,
             spec: &ArgSpec,
+            _: bool,
             _: usize,
             _: usize,
         ) -> Result<(), Self::Error> {

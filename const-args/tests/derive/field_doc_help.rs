@@ -47,6 +47,7 @@ fn field_doc_comments_supply_help_text() {
         async fn arg_spec_option(
             &mut self,
             spec: &const_args::ArgSpec,
+            _has_opt_short: bool,
             _max_long_len: usize,
             _max_value_name_len: usize,
         ) -> Result<(), Self::Error> {
@@ -56,7 +57,10 @@ fn field_doc_comments_supply_help_text() {
     }
 
     let mut printer = LongHelpPrinter(String::new());
-    DocHelp::command().command_spec.print_help_blocking(&mut printer);
+    DocHelp::command()
+        .command_spec
+        .print_help_blocking(&mut printer)
+        .unwrap();
     assert!(printer.0.contains("Explicit long help."));
     assert!(printer.0.contains("Uses an existing path."));
 }

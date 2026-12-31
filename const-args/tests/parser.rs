@@ -579,7 +579,7 @@ fn test_print_help_std() {
 
     command.print_help_std(&mut output).unwrap();
 
-    assert_eq!(output, b"Options:\n       --flag\n");
+    assert_eq!(output, b"Options:\n    --flag\n");
 }
 
 #[cfg(feature = "std")]
