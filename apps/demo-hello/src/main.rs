@@ -55,7 +55,7 @@ fn main() {
                 Arg::Positional("arg2", value) => args.arg2 = Some(value),
                 _ => (),
             }) {
-                err.print_std(&mut std::io::stderr()).unwrap();
+                err.handle_error_std(&mut std::io::stderr()).unwrap();
                 std::process::exit(1);
             }
             if args.help {

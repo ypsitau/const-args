@@ -73,7 +73,7 @@ fn main() {
             parsed
         }
         Err(err) => {
-            err.print_std(&mut std::io::stderr()).unwrap();
+            err.handle_error_std(&mut std::io::stderr()).unwrap();
             return;
         }
     };

@@ -42,32 +42,32 @@ pub enum ArgError {
 }
 
 impl ArgError {
-    pub async fn print_async<Writer: embedded_io_async::Write>(
+    pub async fn handle_error_async<Writer: embedded_io_async::Write>(
         &self,
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterAsync::new(writer);
-        self.emit_async(&mut printer).await
+        self.print_error_async(&mut printer).await
     }
 
-    pub fn print_blocking<Writer: embedded_io::Write>(
+    pub fn handle_error_blocking<Writer: embedded_io::Write>(
         &self,
         writer: &mut Writer,
     ) -> Result<(), Writer::Error> {
         let mut printer = crate::ArgPrinterBlocking::new(writer);
-        self.emit_blocking(&mut printer)
+        self.print_error_blocking(&mut printer)
     }
 
     #[cfg(feature = "std")]
-    pub fn print_std<Writer: std::io::Write>(
+    pub fn handle_error_std<Writer: std::io::Write>(
         &self,
         writer: &mut Writer,
     ) -> Result<(), std::io::Error> {
         let mut printer = crate::ArgPrinterStd::new(writer);
-        self.emit_blocking(&mut printer)
+        self.print_error_blocking(&mut printer)
     }
 
-    pub async fn emit_async<Printer>(
+    pub async fn print_error_async<Printer>(
         &self,
         printer: &mut Printer,
     ) -> Result<(), Printer::Error>
@@ -114,14 +114,14 @@ impl ArgError {
         printer.newline().await
     }
 
-    pub fn emit_blocking<Printer>(
+    pub fn print_error_blocking<Printer>(
         &self,
         printer: &mut Printer,
     ) -> Result<(), Printer::Error>
     where
         Printer: ArgPrinter,
     {
-        embassy_futures::block_on(self.emit_async(printer))
+        embassy_futures::block_on(self.print_error_async(printer))
     }
 }
 
